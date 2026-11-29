@@ -42,7 +42,9 @@ class Cut(Record):
     ratio: Counts; actual: Counts
 class Job(Record):
     date: date; worker: Label; operation: Literal['Stitching','Overlock','Embroidery','Finishing','Pressing','Packing','Other']; qty: Annotated[int,Field(strict=True,gt=0,le=1000000)]; rate: Amount
+QCDate = date
 class QC(Record):
+    date: QCDate | None = None
     accepted: Counts; rejected: Counts; extra: Amount
 class Transfer(Record):
     date: date; sku: Annotated[str,Field(min_length=1,max_length=64)]; qty: Counts; cost: Amount
@@ -151,7 +153,7 @@ async def parse(request, cls):
 def read(db:Session=Depends(get_db)):
     if tenant_id() is None: fail('Seller authentication required',401)
     row=db.get(FactoryState,1)
-    return response(row) if row else {'revision':0,'designs':[]}
+    return with_catalog(db, response(row) if row else {'revision':0,'designs':[]})
 
 @router.get('/summary')
 def factory_summary(db:Session=Depends(get_db)):
@@ -189,7 +191,7 @@ async def save(request:Request, db:Session=Depends(get_db)):
         prev={b['id']:b for b in old.get(d.id,{}).get('batches',[])}
         for b in d.batches:
             if b.transfer and not prev.get(b.id,{}).get('transfer'): fail('Use inventory transfer endpoint',409)
-    store(row,item.designs); result=response(row); db.commit(); return result
+    store(row,item.designs); result=with_catalog(db,response(row)); db.commit(); return result
 
 @router.post('/transfer')
 async def transfer(request:Request,db:Session=Depends(get_db)):
@@ -216,7 +218,7 @@ async def transfer(request:Request,db:Session=Depends(get_db)):
     for v,qty in pairs:
         inventory_service.apply_stock_change(db,v,qty,models.TransactionType.RESTOCK,reference=f'factory:{b.id}',created_by='factory_studio')
         v.last_counted_at=datetime.now(timezone.utc); alert_service.check_variant_alert(db,v)
-    store(row,designs); result=response(row); db.commit(); return result
+    store(row,designs); result=with_catalog(db,response(row)); db.commit(); return result
 
 # R34: attachments are separate from the versioned production document.
 from io import BytesIO
@@ -323,3 +325,90 @@ def remove_attachment(key:str,db:Session=Depends(get_db)):
     r=db.get(FactoryAttachment,key)
     if not r: fail('Attachment not found',404)
     db.delete(r);db.commit();return {'deleted':True}
+
+# R40: catalog lookup and read-only, seller-scoped Excel registers.
+def with_catalog(db, result):
+    skus = {d['sku'].strip().upper() for d in result['designs'] if d['sku'].strip()}
+    by_sku = {}
+    for sku_group in [list(skus)[i:i+400] for i in range(0,len(skus),400)]:
+        for p in db.query(models.Product).filter(models.Product.sku.in_(sku_group), models.Product.is_deleted == False).all():
+            by_sku[p.sku] = {'name':p.name, 'party':p.vendor.name if p.vendor else ''}
+    result['catalog'] = {d['sku']:by_sku[d['sku'].strip().upper()] for d in result['designs'] if d['sku'].strip().upper() in by_sku}
+    return result
+
+
+def factory_export_workbook(result, scope, from_date='', to_date='', q='', design_id='', batch_id=''):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.utils import get_column_letter
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+    wb=Workbook(); wb.remove(wb.active)
+    common=['Design ID','Batch ID','Design name','Master SKU','Product name','Party / suppliers','Batch start']
+    schemas={
+      'Samples': ['Design ID','Design name','Master SKU','Product name','Party / suppliers','Received date','Fabric','Finish','Shade','Reference','Sample meters','Width (in)','Sample lot','Sample photo saved'],
+      'Batches': common+['Purchased m','Issued m','Cut pcs','QC passed','QC rejected','Transferred pcs','Fabric consumed cost','Labour cost','Other cost','Total cost','Cost / passed pc','Status'],
+      'Purchases': common+['Purchase date','Supplier','Lot','Finish','Meters','Rate / m','Amount','Unissued m'],
+      'Issues': common+['Issue date','Master','Lot','Issued m'],
+      'Cutting': common+['Cut date','Master','Meters','Consumption m/pc','Waste %','Size','Ratio','Cut pcs'],
+      'Job work': common+['Work date','Worker','Operation','Pieces','Rate / pc','Amount'],
+      'QC': common+['QC date','Date basis','Size','Accepted','Rejected','Other cost (batch, once)'],
+      'Transfers': common+['Transfer date','Destination SKU','Size','Transferred pcs','Cost / pc','Amount'],
+    }
+    modules={'lookbook':['Samples'],'history':list(schemas),'dashboard':list(schemas),'detail':list(schemas),'purchases':['Purchases'],'issue':['Issues'],'cutting':['Cutting'],'jobs':['Job work'],'qc':['QC'],'transfer':['Transfers']}
+    rows={name:[] for name in modules[scope]}
+    def add(name, row, event_date):
+        if name in rows and ((scope in ('history','detail') and name!='Samples') or in_date(event_date)):
+            rows[name].append(row)
+    def in_date(value): return (not from_date or value>=from_date) and (not to_date or value<=to_date)
+    def parties(d,b=None):
+        return ', '.join(dict.fromkeys(x for x in [d['supplier'],result['catalog'].get(d['sku'],{}).get('party',''),*(p['supplier'] for z in ([b] if b else d['batches']) for p in z['purchases'])] if x))
+    def matches(d,b=None):
+        vals=[d['name'],d['sku'],d['fabric'],d['finish'],d['shade'],d['ref'],d['display_id'],d['sample_lot'],result['catalog'].get(d['sku'],{}).get('name',''),parties(d,b)]
+        for z in ([b] if b else d['batches']): vals.extend([z['date'],z['display_id'],z['id'],status(z)])
+        return all(word in ' '.join(vals).lower() for word in q.lower().split())
+    def qty(rec,key): return sum(rec[key]) if rec else 0
+    def status(b): return 'Transferred' if b['transfer'] else ('QC complete' if qty(b['qc'],'accepted')+qty(b['qc'],'rejected')==qty(b['cut'],'actual') else 'Partial QC') if b['qc'] else 'Stitching' if b['jobs'] else 'Cutting' if b['cut'] else 'Issued' if b['issues'] else 'Purchased' if b['purchases'] else 'Planning'
+    for d in result['designs']:
+        if design_id and d['id']!=design_id: continue
+        product=result['catalog'].get(d['sku'],{}).get('name','')
+        selected_batches=[b for b in d['batches'] if (not batch_id or b['id']==batch_id) and matches(d,b) and (scope!='history' or in_date(b['date']))]
+        if (scope=='history' and selected_batches) or (scope!='history' and matches(d) and in_date(d['date'])):
+            if 'Samples' in rows: rows['Samples'].append([d['display_id'],d['name'],d['sku'],product,parties(d),d['date'],d['fabric'],d['finish'],d['shade'],d['ref'],d['meters'],d['width'],d['sample_lot'],'Yes' if d['photo'] else 'No'])
+        for b in selected_batches:
+            pre=[d['display_id'],b['display_id'],d['name'],d['sku'],product,parties(d,b),b['date']]
+            c,j,k,t=b['cut'],b['jobs'],b['qc'],b['transfer'];sizes=b['sizes'];pm=sum(x['meters'] for x in b['purchases']);im=sum(x['meters'] for x in b['issues']);purchase_cost=sum(x['meters']*x['rate'] for x in b['purchases']);fabric=purchase_cost/pm*c['meters'] if pm and c else 0;lab=sum(x['qty']*x['rate'] for x in j);other=k['extra'] if k else 0;total=fabric+lab+other;passed=qty(k,'accepted')
+            add('Batches',pre+[pm,im,qty(c,'actual'),passed,qty(k,'rejected'),qty(t,'qty'),round(fabric,2),round(lab,2),round(other,2),round(total,2),round(total/passed,2) if passed else None,status(b)],b['date'])
+            for x in b['purchases']: add('Purchases',pre+[x['date'],x['supplier'],x['lot'],x['finish'],x['meters'],x['rate'],round(x['meters']*x['rate'],2),round(x['meters']-sum(y['meters'] for y in b['issues'] if y['lot']==x['lot']),2)],x['date'])
+            for x in b['issues']: add('Issues',pre+[x['date'],x['master'],x['lot'],x['meters']],x['date'])
+            for i,size in enumerate(sizes):
+                if c: add('Cutting',pre+[c['date'],c['master'],c['meters'],c['consumption'],c['waste'],size,c['ratio'][i],c['actual'][i]],c['date'])
+                if k:
+                    day=k.get('date') or b['date'];add('QC',pre+[day,'Inspection date' if k.get('date') else 'Batch start (legacy; actual QC date not recorded)',size,k['accepted'][i],k['rejected'][i],k['extra'] if i==0 else None],day)
+                if t: add('Transfers',pre+[t['date'],t['sku'],size,t['qty'][i],t['cost'],round(t['qty'][i]*t['cost'],2)],t['date'])
+            for x in j: add('Job work',pre+[x['date'],x['worker'],x['operation'],x['qty'],x['rate'],round(x['qty']*x['rate'],2)],x['date'])
+    note=wb.create_sheet('Report info');note.append(['MYRAA Factory Studio','Export settings']);note.append(['Module',scope]);note.append(['From',from_date or 'All dates']);note.append(['To',to_date or 'All dates']);note.append(['Search',q or 'All records']);note.append(['Date basis','History: batch start; other modules: recorded event date; QC legacy: batch start.']);note.append(['Attachments','Original photos and invoice binaries remain in Factory Studio.']);note.append(['Cutting meters','Batch-level meterage is repeated on size rows; do not sum across sizes.']);note.append(['Currency','INR']);note.column_dimensions['A'].width=25;note.column_dimensions['B'].width=95
+    for name,records in rows.items():
+        ws=wb.create_sheet(name);ws.append(schemas[name]);
+        for record in records: ws.append(record)
+        ws.freeze_panes='A2';ws.auto_filter.ref=ws.dimensions
+        for i,head in enumerate(schemas[name],1): ws.column_dimensions[get_column_letter(i)].width=min(42,max(15,len(head)+3))
+    for ws in wb:
+        for cell in ws[1]: cell.fill=PatternFill('solid',fgColor='08785E');cell.font=Font(bold=True,color='FFFFFF');cell.alignment=Alignment(wrap_text=True)
+        for row in ws.iter_rows(min_row=2):
+            for cell in row:
+                if isinstance(cell.value,str):
+                    cell.value=ILLEGAL_CHARACTERS_RE.sub('',cell.value);cell.data_type='s' # never execute user-supplied Excel formulas
+                elif isinstance(cell.value,float):cell.number_format='#,##0.00'
+    return wb
+
+@router.get('/export')
+def export_factory(scope:Literal['dashboard','lookbook','purchases','issue','cutting','jobs','qc','transfer','history','detail']='dashboard', from_date:str='', to_date:str='', q:str='', design_id:str='', batch_id:str='', db:Session=Depends(get_db)):
+    if tenant_id() is None: fail('Seller authentication required',401)
+    try:
+        if from_date: from_date=date.fromisoformat(from_date).isoformat()
+        if to_date: to_date=date.fromisoformat(to_date).isoformat()
+    except ValueError: fail('Invalid date filter')
+    if from_date and to_date and from_date>to_date: fail('From date must not be after To date')
+    result=read(db);wb=factory_export_workbook(result,scope,from_date,to_date,q,design_id,batch_id)
+    buf=BytesIO();wb.save(buf)
+    return Response(buf.getvalue(),media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',headers={'Content-Disposition':f'attachment; filename="MYRAA-Factory-{scope}-{date.today()}.xlsx"','Cache-Control':'no-store'})

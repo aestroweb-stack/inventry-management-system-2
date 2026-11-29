@@ -1,6 +1,6 @@
 const API = "/api";
 const STANDARD_SIZES = ["S", "M", "L", "XL", "XXL"];
-const PAGE_SIZE = 100;
+const PAGE_SIZE = 6;
 
 const $ = (id) => document.getElementById(id);
 
@@ -349,20 +349,24 @@ async function loadSummary() {
   } catch (e) { /* decorative */ }
 }
 
+let inventoryRequestId = 0;
 async function loadInventory() {
+  const requestId = ++inventoryRequestId;
   const params = new URLSearchParams({ limit: PAGE_SIZE, offset: inv.offset });
   if (inv.q) params.set("q", inv.q);
   if (inv.status) params.set("status", inv.status);
   const body = $("inventory-body");
   try {
     const page = await getJSON(`${API}/variants?${params}`);
+    if (requestId !== inventoryRequestId) return;
     inv.total = page.total;
+    if (page.total && inv.offset >= page.total) { inv.offset = Math.floor((page.total - 1) / PAGE_SIZE) * PAGE_SIZE; return loadInventory(); }
     renderInventory(page.items);
     const from = page.total ? page.offset + 1 : 0, to = Math.min(page.offset + page.limit, page.total);
     $("pg-info").textContent = `${from.toLocaleString()}–${to.toLocaleString()} of ${page.total.toLocaleString()}`;
     $("pg-prev").disabled = page.offset === 0;
     $("pg-next").disabled = page.offset + page.limit >= page.total;
-  } catch (e) { body.innerHTML = `<tr><td colspan="7" class="empty">Could not load inventory.</td></tr>`; }
+  } catch (e) { if (requestId === inventoryRequestId) body.innerHTML = `<tr><td colspan="7" class="empty">Could not load inventory.</td></tr>`; }
 }
 
 function renderInventory(items) {
