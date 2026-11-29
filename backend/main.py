@@ -40,6 +40,7 @@ from services.catalog_identity import design_key, lock_catalog, duplicate_design
 from services import packing_picklist_service
 from packing_sync_api import router as packing_sync_router  # register persistent picklist tables before create_all
 
+from factory_api import router as factory_router
 Base.metadata.create_all(bind=engine)
 upgrade_return_schema(engine)
 logger = logging.getLogger(__name__)
@@ -121,6 +122,7 @@ async def app_lifespan(_app: FastAPI):
 app = FastAPI(title="MYRAA Inventory — Hacker Room", version="2.0", lifespan=app_lifespan)
 
 app.include_router(business_router)
+app.include_router(factory_router)
 app.include_router(packing_sync_router)
 app.include_router(workspace_auth_router)
 app.include_router(clerk_auth_router)

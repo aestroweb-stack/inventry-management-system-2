@@ -64,6 +64,7 @@
       <button data-view="challans" class="rail-link"><i class="fa-solid fa-file-invoice-dollar"></i><span class="rail-label">Purchase Invoice</span></button>
       <button data-view="returns" class="rail-link"><i class="fa-solid fa-arrow-rotate-left"></i><span class="rail-label">Return Invoice</span></button>
       <button data-view="packing" class="rail-link"><i class="fa-solid fa-people-carry-box"></i><span class="rail-label">Packing Picklist</span></button>
+      <button data-view="factory" class="rail-link" type="button"><i class="fa-solid fa-industry"></i><span class="rail-label">Factory Studio</span></button>
       <button data-view="reorder" class="rail-link"><i class="fa-solid fa-cart-shopping"></i><span class="rail-label">Reorder List</span></button>
       <button data-view="alerts" class="rail-link"><i class="fa-solid fa-bell"></i><span class="rail-label">Alerts</span><span id="alert-count" class="badge" hidden>0</span></button>
       <button data-view="history" class="rail-link"><i class="fa-solid fa-clock-rotate-left"></i><span class="rail-label">History</span></button>
@@ -367,6 +368,9 @@
     </section>
 
     <!-- ================= PACKING PICKLIST / BRAND SYNC ================= -->
+    <section id="view-factory" class="view">
+      <iframe id="factory-frame" title="Factory Studio production workspace" style="width:100%;height:calc(100dvh - 115px);min-height:440px;border:0;border-radius:12px;display:block" referrerpolicy="same-origin"></iframe>
+    </section>
     <section id="view-packing" class="view packing-sync">
       <header class="view-head"><div><h1>Packing Picklist Generator</h1><p class="sub">Consolidate synced brands into registered Master SKUs, grouped by packing party.</p></div></header>
       <div class="packing-notice"><i class="fa-solid fa-shield-halved"></i><div><strong>Brand groups &amp; sync.</strong> Select a Main Brand to combine its source brands. Stock and dispatch records are not changed.</div></div>
@@ -578,6 +582,9 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 <script src="myraa-feedback.js?v=nov25-r13"></script>
 <script src="myraa-auth-gate.js?v=nov24-r4"></script>
+<script>
+window.addEventListener('myraa:view',function(e){var frame=document.getElementById('factory-frame');if(e.detail==='factory'){if(!frame.hasAttribute('src'))frame.src='/app/factory-studio.html?v=nov29-r33';}else if(frame.hasAttribute('src'))frame.removeAttribute('src');});
+</script>
 <script src="app.js?v=nov27-r23"></script>
 <script src="myraa-signature-v3.js?v=nov24-r4"></script>
 <script src="packing-picklist.js?v=nov25-r15"></script>
