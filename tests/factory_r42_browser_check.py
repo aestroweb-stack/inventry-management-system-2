@@ -6,6 +6,9 @@ p=Path(__file__).resolve().parents[1]/'frontend'
 s=(p/'factory-studio.html').read_text().replace('<link rel="stylesheet" href="factory-studio-r34.css?v=nov30-r42">','<style>'+(p/'factory-studio-r34.css').read_text()+'</style>')
 for f in ['numeric-entry-r37.js','factory-r40.js','factory-r42.js','factory-studio-r34.js']:
     v='nov30-r40' if f=='numeric-entry-r37.js' else 'nov30-r42';s=s.replace(f'<script src="{f}?v={v}"></script>','<script>'+(p/f).read_text()+'</script>')
+# R44 assets are loaded by the real page; inline them in this legacy fixture too.
+s=s.replace('<link rel="stylesheet" href="factory-mobile-r44.css?v=nov30-r44">','<style>'+(p/'factory-mobile-r44.css').read_text()+'</style>')
+s=s.replace('<script src="factory-mobile-r44.js?v=nov30-r44"></script>','<script>'+(p/'factory-mobile-r44.js').read_text()+'</script>')
 state={'revision':1,'designs':[],'catalog':{}}
 for i in range(1,9):
     lot=f'LOT-{i}';b=dict(id=f'B-test{i}',display_id=f'PB-{i:06d}',date='2026-11-30',sizes=['S','M'],purchases=[dict(date='2026-11-30',supplier=f'Party {i}',lot=lot,finish='Printed',meters=20,rate=100)],issues=[],cut=None,jobs=[],qc=None,transfer=None)

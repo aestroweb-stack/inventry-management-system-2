@@ -1,0 +1,48 @@
+/* R44 Factory only. Native date input remains the interactive form control. */
+.r44-date-control{position:relative;display:block;width:100%;min-width:0;height:44px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);box-sizing:border-box}
+.r44-date-control:focus-within{outline:2px solid var(--green);outline-offset:2px}
+.r44-date-control>input[type=date]{position:absolute!important;inset:0!important;display:block!important;width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;max-width:none!important;margin:0!important;padding:0!important;border:0!important;opacity:0!important;z-index:1;cursor:pointer;color-scheme:inherit}
+.r44-date-control>input[type=date]::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;cursor:pointer}
+.r44-date-display{display:flex;align-items:center;justify-content:space-between;gap:4px;height:100%;padding:0 9px;font-size:13px;font-weight:600;line-height:1.2;pointer-events:none;white-space:nowrap;min-width:0}
+.r44-date-display svg{flex:0 0 17px;color:var(--green)}
+.r44-date-empty .r44-date-display{color:var(--muted);font-weight:500}
+.r44-sample-date{display:block;color:var(--muted);margin-top:5px;font-size:11px;line-height:1.35}
+.r44-sample-date time{font-weight:600;color:var(--ink)}
+.lookbody>.r40-card-meta{display:block;line-height:1.4;margin-top:3px}
+@media(max-width:600px){
+  .r40-tools label{flex:1 1 0;min-width:0}
+  .r40-tools .r40-query{flex:1 1 100%}
+  .r40-tools .r44-date-control{min-height:44px}
+  .r44-date-display{font-size:12px;padding-inline:7px}
+  .lookgrid{grid-template-columns:minmax(0,1fr)!important;gap:8px}
+  .lookgrid article.look:not([hidden]){display:grid;grid-template-columns:clamp(70px,24%,102px) minmax(0,1fr);align-items:start;gap:0;padding:8px;min-width:0;overflow:hidden}
+  .lookgrid .look .swatch{height:auto;aspect-ratio:1 / 1;width:100%;border-radius:8px;margin-top:2px}
+  .lookgrid .look .swatch .tag{left:3px;top:3px;max-width:calc(100% - 6px);padding:3px 5px;font-size:9px;white-space:normal;overflow-wrap:anywhere}
+  .lookgrid .lookbody{padding:0 0 0 9px;min-width:0}
+  .lookgrid .lookbody>b{font-size:13px;line-height:1.3;margin-bottom:3px;overflow-wrap:anywhere}
+  .lookgrid .lookbody small{font-size:11px;line-height:1.35;overflow-wrap:anywhere}
+  .lookgrid .lookbody .line{margin:7px 0}
+  .r44-card-summary{gap:5px;font-size:11px}
+  .r44-card-summary .tag{font-size:10px;padding:4px 7px;white-space:nowrap}
+  .lookgrid .lookbody .r42-actions,.r42-record-table td .r42-actions{flex-direction:row;align-items:center;justify-content:flex-start;gap:6px;margin-top:6px;flex-wrap:wrap}
+  .r42-actions .r44-icon-action,.lookgrid .lookbody .r42-actions .r44-icon-action,.r42-record-table td .r42-actions .r44-icon-action{width:44px!important;min-width:44px!important;max-width:44px!important;height:44px!important;min-height:44px!important;flex:0 0 44px!important;padding:0!important;gap:0!important;border-radius:9px}
+  .r42-actions .r44-icon-action>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .r42-actions .r44-icon-action svg{width:18px;height:18px;flex:none}
+  .r42-actions .r42-lock{flex-basis:100%}
+  .lookgrid article.look:hover{transform:none}
+}
+@media(max-width:350px){.lookgrid article.look:not([hidden]){grid-template-columns:66px minmax(0,1fr);padding:7px}.lookgrid .lookbody{padding-left:7px}.lookgrid .lookbody .r42-actions{gap:4px}.r44-date-display{font-size:11px;padding-inline:5px}.r44-date-display svg{flex-basis:14px;width:14px}}
+/* Desktop keyboard entry keeps the native date segments visible while focused. */
+@media(pointer:fine) and (min-width:601px){
+  .r44-date-control:focus-within>input[type=date]{opacity:1!important;background:var(--panel);color:var(--ink);padding:0 8px!important;border-radius:7px}
+  .r44-date-control:focus-within>input[type=date]::-webkit-calendar-picker-indicator{position:static;width:auto;height:auto}
+  .r44-date-control:focus-within .r44-date-display{visibility:hidden}
+}
+/* Explicit two-column mobile filter grid: never let export buttons squeeze dates. */
+.r40-tools label:has(input[type=date]){flex:1 1 145px;min-width:132px}
+@media(max-width:600px){
+  .r40-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:8px}
+  .r40-tools label:has(input[type=date]){min-width:0;white-space:nowrap}
+  .r40-tools .r40-query,.r40-tools [data-batch],.r40-tools-note{grid-column:1/-1}
+  .r40-tools>button{width:100%;min-width:0;white-space:normal;min-height:40px;line-height:1.2;padding:8px 5px}
+}
