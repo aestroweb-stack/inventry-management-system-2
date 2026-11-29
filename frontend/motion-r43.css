@@ -1,0 +1,31 @@
+/* R43 motion: scoped micro-interactions; no layout animation, blocking or data changes. */
+@media (prefers-reduced-motion: no-preference) {
+  :root { --r43-ease: cubic-bezier(.2,.78,.22,1); --r43-fast: 130ms; --r43-enter: 210ms; }
+  /* Squash/stretch, anticipation and quick timing: tiny press, no moving hit areas. */
+  :is(button, a.btn, a.btn-primary, a.btn-secondary, .rail-link, .nav, .btn):not(:disabled):not([aria-disabled="true"]) {
+    transition: background-color var(--r43-fast) ease, border-color var(--r43-fast) ease, color var(--r43-fast) ease, box-shadow 160ms ease, transform var(--r43-fast) var(--r43-ease);
+  }
+  :is(button, a.btn, a.btn-primary, a.btn-secondary, .rail-link, .nav, .btn):not(:disabled):not([aria-disabled="true"]):active { transform: scale(.98,.965); }
+  @media (hover:hover) and (pointer:fine) {
+    :is(button, a.btn, a.btn-primary, a.btn-secondary, .rail-link, .nav, .btn):not(:disabled):not([aria-disabled="true"]):hover { filter: brightness(1.035); }
+    :is(.rail-link,.nav) :is(i,svg,.icon) { transition:transform 160ms var(--r43-ease); }
+    :is(.rail-link,.nav):hover :is(i,svg,.icon) { transform: translateX(2px); }
+  }
+  /* Staging / focus, easing. Never change size or scroll position. */
+  :is(input,textarea,select,button,a):focus-visible { outline: 2px solid #269b80; outline-offset: 2px; }
+  :is(input,textarea,select) { transition: border-color 140ms ease, box-shadow 140ms ease; }
+  /* Pose-to-pose, arcs, settle/follow-through: short keyframes on selected views only. */
+  .r43-view-enter { animation: r43-view-enter var(--r43-enter) var(--r43-ease) both; }
+  @keyframes r43-view-enter { 0% {opacity:.76;transform:translateY(5px)} 70% {opacity:1;transform:translateY(-.5px)} 100% {opacity:1;transform:translateY(0)} }
+  .r43-dialog-enter { animation: r43-dialog-enter 220ms var(--r43-ease) both; }
+  @keyframes r43-dialog-enter { 0% {opacity:.7; transform:translateY(7px) scale(.99)} 65% {opacity:1;transform:translateY(-1px) scale(1.002)} 100% {opacity:1; transform:none} }
+  /* Secondary action: icon only; feedback comes from actual existing notice states. */
+  .myraa-notice--success .myraa-notice-icon svg { animation:r43-confirm 280ms var(--r43-ease) both; }
+  @keyframes r43-confirm { 0% {transform:scale(.8) rotate(-8deg)} 65% {transform:scale(1.12) rotate(2deg)} 100% {transform:none} }
+  .myraa-notice--error .myraa-notice-icon svg { animation:r43-error 240ms ease-out both; }
+  @keyframes r43-error { 0%,100% {transform:translateX(0)} 35% {transform:translateX(-2px)} 65% {transform:translateX(2px)} }
+}
+@media (prefers-reduced-motion: reduce) {
+  .r43-view-enter,.r43-dialog-enter,.myraa-notice-icon svg { animation:none!important; transform:none!important; }
+  :is(button,a.btn,a.btn-primary,a.btn-secondary,.rail-link,.nav,input,textarea,select) {transition:none!important;}
+}

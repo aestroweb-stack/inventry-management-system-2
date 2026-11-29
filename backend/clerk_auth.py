@@ -67,6 +67,14 @@ def bound_user_from_request(request: Request) -> WorkspaceUser | None:
     bound = request.cookies.get(BOUND_COOKIE, "")
     if not session_cookie or len(bound) != 64 or not hmac.compare_digest(binding_signature(session_cookie), bound):
         return None
+    # Enforce server-side lifetime, including previously issued 12-hour cookies.
+    import time
+    try:
+        expiry = int(session_cookie.split(".", 3)[1])
+    except (ValueError, IndexError):
+        return None
+    if expiry > int(time.time()) + SESSION_MAX_AGE + 5:
+        return None
     with SessionLocal() as db:
         account = get_user_from_cookie(session_cookie, db)
         if account is None:
@@ -218,7 +226,7 @@ def exchange(request: Request):
             raise HTTPException(403, "MYRAA account disabled by admin")
         if not account.approved:
             raise HTTPException(403, "Account is disabled")
-        cookie = sign_session(account)
+        cookie = sign_session(account, max_age=SESSION_MAX_AGE)
         response = JSONResponse({"ok": True, "approved": True, "user": user_data(account)})
         # Use short expiry, bounded by Clerk's ongoing browser session refresh.
         secure = request.url.scheme == "https" or bool(os.getenv("RAILWAY_ENVIRONMENT"))
@@ -233,6 +241,14 @@ def exchange(request: Request):
 def clerk_logout(request: Request):
     if not origin_allowed(request):
         raise HTTPException(403, "Invalid origin")
+    # Invalidate copied server cookies too (all sessions for this account).
+    account = bound_user_from_request(request)
+    if account is not None:
+        with SessionLocal() as db:
+            attached = db.get(WorkspaceUser, account.id)
+            if attached is not None:
+                attached.token_version = uuid.uuid4().hex
+                db.commit()
     # Remove server cookies even if Clerk session itself has expired.
     response = JSONResponse({"ok": True})
     response.delete_cookie(COOKIE, path="/")

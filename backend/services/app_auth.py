@@ -5,6 +5,7 @@ APP_PASSWORD environment variable is accepted.
 """
 from __future__ import annotations
 import time
+import os
 from collections import defaultdict, deque
 from threading import Lock
 from urllib.parse import urlsplit
@@ -14,9 +15,19 @@ def origin_allowed(request) -> bool:
     origin = request.headers.get("origin", "")
     if not origin:
         return True
-    parsed = urlsplit(origin)
-    host = request.headers.get("host", "").split(":")[0].lower()
-    return parsed.scheme in ("http", "https") and (parsed.hostname or "").lower() == host
+    try:
+        parsed = urlsplit(origin)
+        if parsed.scheme not in ("http", "https") or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
+            return False
+        expected_scheme = "https" if os.getenv("RAILWAY_ENVIRONMENT") else request.url.scheme
+        host = urlsplit(expected_scheme + "://" + request.headers.get("host", ""))
+        def port(value):
+            return value.port or (443 if value.scheme == "https" else 80)
+        return bool(parsed.hostname and parsed.hostname.lower() == (host.hostname or "").lower()
+                    and parsed.scheme == expected_scheme and port(parsed) == port(host))
+    except (ValueError, AttributeError):
+        return False
+
 
 _failed_logins: dict[str, deque[float]] = defaultdict(deque)
 _login_lock = Lock()

@@ -83,6 +83,8 @@ def build_count_sheet(db: Session, only_uncounted: bool = False) -> bytes:
         ws.cell(r, 2, v.product.sku.upper())
         ws.cell(r, 3, v.size.upper())
         ws.cell(r, 4, v.product.name)
+        for text_column in (1, 2, 3, 4):
+            ws.cell(r, text_column).data_type = "s"
         ws.cell(r, 5, None if v.last_counted_at is None else v.current_stock)
         # Pre-fill Count with the known current stock so the downloaded
         # workbook is immediately usable and contains every existing size.

@@ -162,8 +162,8 @@ def clear_code(user: WorkspaceUser):
     user.otp_attempts = 0
 
 
-def sign_session(user: WorkspaceUser) -> str:
-    exp = int((now() + timedelta(seconds=MAX_AGE)).replace(tzinfo=timezone.utc).timestamp())
+def sign_session(user: WorkspaceUser, max_age: int = MAX_AGE) -> str:
+    exp = int((now() + timedelta(seconds=max_age)).replace(tzinfo=timezone.utc).timestamp())
     raw = f"{user.id}.{exp}.{user.token_version}"
     signature = hmac.new(secret(), raw.encode(), hashlib.sha256).hexdigest()
     return raw + "." + signature
@@ -377,8 +377,10 @@ def logout(request: Request, db: Session = Depends(get_db)):
     origin_guard(request)
     account = account_from_request(request)
     if account:
-        account.token_version = uuid.uuid4().hex
-        db.commit()
+        attached = db.get(WorkspaceUser, account.id)
+        if attached is not None:
+            attached.token_version = uuid.uuid4().hex
+            db.commit()
     response = JSONResponse({"ok": True})
     response.delete_cookie(COOKIE, path="/")
     response.delete_cookie("myraa_clerk_bound", path="/")

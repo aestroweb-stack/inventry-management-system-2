@@ -6,6 +6,7 @@ never become 3202.0, and marketplace order exports are often CSV, not xlsx.
 Numbers (quantities, counts) are parsed explicitly with to_int() below.
 """
 from io import BytesIO
+from zipfile import ZipFile, BadZipFile
 
 import pandas as pd
 
@@ -14,6 +15,16 @@ def read_table(file_bytes: bytes, filename: str = "") -> pd.DataFrame:
     """.xlsx (openpyxl), legacy .xls (xlrd), or .csv - by extension, falling
     back to sniffing the bytes if the extension is missing or wrong (browsers
     and marketplace panels don't always send it correctly)."""
+    if len(file_bytes) > 12 * 1024 * 1024:
+        raise ValueError("Spreadsheet exceeds 12 MB")
+    if file_bytes.startswith(b"PK"):
+        try:
+            with ZipFile(BytesIO(file_bytes)) as archive:
+                entries = archive.infolist()
+                if len(entries) > 4096 or sum(x.file_size for x in entries) > 128 * 1024 * 1024:
+                    raise ValueError("Expanded spreadsheet exceeds safe processing limit")
+        except BadZipFile as exc:
+            raise ValueError("Invalid spreadsheet archive") from exc
     name = (filename or "").lower()
     engine = "xlrd" if name.endswith(".xls") and not name.endswith(".xlsx") else "openpyxl"
     try:
@@ -55,7 +66,7 @@ def to_int(value):
         pass
     try:
         return int(float(str(value).strip()))
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):
         return None
 
 

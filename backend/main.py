@@ -36,6 +36,7 @@ from services import (
     visual_match_service, visual_search_service, recovery_service,
 )
 from services import app_auth
+from services.security_r43 import SecurityEnvelope
 from services.catalog_identity import design_key, lock_catalog, duplicate_design, duplicate_message, canonical_conflict
 from services import packing_picklist_service
 from packing_sync_api import router as packing_sync_router  # register persistent picklist tables before create_all
@@ -148,7 +149,7 @@ async def authenticated_seller_workspace(request: Request, call_next):
             request.scope["headers"] = [(k, v) for k, v in request.scope["headers"] if k not in (b"if-none-match", b"if-modified-since")]
             response = await call_next(request)
             response.headers["Cache-Control"] = "no-store, max-age=0"
-            response.headers["X-MYRAA-Release"] = "nov25-r18"
+            response.headers["X-MYRAA-Release"] = "nov30-r43"
             return response
     # The public StaticFiles mount must never serve a legacy/global product
     # photo from a nested path that bypasses the seller-specific image route.
@@ -180,7 +181,7 @@ async def authenticated_seller_workspace(request: Request, call_next):
         # A consistent on-volume snapshot is captured BEFORE destructive API
         # methods. If the volume is full or the backup cannot be validated,
         # reject the delete instead of losing the only recoverable copy.
-        if (request.method == "DELETE" and path.startswith("/api/")) or (request.method == "POST" and ((path.startswith("/api/products/") and path.endswith("/editor-save")) or (path.startswith("/api/purchase-returns/") and path.endswith("/reopen")))):
+        if (request.method == "DELETE" and path.startswith("/api/")) or (request.method == "POST" and path == "/api/factory/delete-empty") or (request.method == "POST" and ((path.startswith("/api/products/") and path.endswith("/editor-save")) or (path.startswith("/api/purchase-returns/") and path.endswith("/reopen")))):
             try:
                 await asyncio.to_thread(recovery_service.create_snapshot, account.id, f"Before {request.method} {path[:110]}")
             except Exception:
@@ -249,7 +250,7 @@ def auth_logout_deprecated():
 
 @app.get("/api/health")
 def health(response: Response):
-    response.headers["X-MYRAA-Release"] = "nov25-r18"
+    response.headers["X-MYRAA-Release"] = "nov30-r43"
     response.headers["Cache-Control"] = "no-store"
     return {"status": "ok"}
 
@@ -1488,7 +1489,9 @@ def count_sheet(only_uncounted: bool = False, db: Session = Depends(get_db)):
 
 @app.post("/api/inventory/bulk-set", response_model=schemas.BulkSetResult)
 async def bulk_set(file: UploadFile = File(...), db: Session = Depends(get_db)):
-    content = await file.read()
+    content = await file.read(12 * 1024 * 1024 + 1)
+    if not content or len(content) > 12 * 1024 * 1024:
+        raise HTTPException(413, "Spreadsheet must be between 1 byte and 12 MB")
     try:
         result = bulk_stock_service.bulk_set_stock(db, content, file.filename or "")
         if result.get("updated_count") or result.get("created_variants_count"):
@@ -1687,7 +1690,9 @@ def order_history(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, g
 # ------------------------------------------------------------------ #
 @app.post("/api/orders/upload", response_model=schemas.OrderUploadResult)
 async def upload_orders(file: UploadFile = File(...), db: Session = Depends(get_db)):
-    content = await file.read()
+    content = await file.read(12 * 1024 * 1024 + 1)
+    if not content or len(content) > 12 * 1024 * 1024:
+        raise HTTPException(413, "Spreadsheet must be between 1 byte and 12 MB")
     try:
         result = excel_service.process_order_excel(db, content, file.filename or "")
         # Return line ids and freshly computed readiness so the just-uploaded
@@ -1867,6 +1872,9 @@ def dispatch_order_upload(
     db: Session = Depends(get_db),
 ):
     """Dispatch available pieces from a batch, leaving any shortage pending."""
+    # SQLite ignores FOR UPDATE; acquire the write lock before reading pending lines.
+    if db.get_bind().dialect.name == "sqlite":
+        db.execute(text("BEGIN IMMEDIATE"))
     upload = db.query(models.OrderUpload).filter(models.OrderUpload.id == order_upload_id).with_for_update().first()
     if upload is None:
         raise HTTPException(status_code=404, detail="Order batch not found.")
@@ -2077,3 +2085,6 @@ def export_movers(days: int = Query(30, ge=1, le=365), limit: int = Query(8, ge=
         "Content-Disposition": f"attachment; filename=MYRAA_Top_Movers_{days}d.xlsx",
         "Cache-Control": "private, no-store",
     })
+
+# Outer envelope also covers errors, static files and unauthenticated responses.
+app.add_middleware(SecurityEnvelope)

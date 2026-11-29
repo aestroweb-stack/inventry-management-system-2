@@ -50,7 +50,7 @@ def test_persist_transfer_isolation_and_duplicate(factory):
     assert stocks('9001')==({'S':90,'M':128},2)
     assert stocks('9002')==({'S':10,'M':10},0)
     assert post(c,2).status_code==409
-    x=r.json();x['designs'][0]['batches'][0]['qc']['extra']=2
+    x=r.json();x.pop('catalog',None);x['designs'][0]['batches'][0]['qc']['extra']=2
     assert c.put('/api/factory/state',headers=A,json=x).status_code==409
     assert stocks('9001')==({'S':90,'M':128},2)
 
@@ -121,14 +121,14 @@ def test_r37_custom_sizes_and_legacy(factory):
     bad=deepcopy(x);bad['designs'][0]['batches'][0]['sizes']=['M','M'];assert c.put('/api/factory/state',headers=A,json=bad).status_code==422
     bad=deepcopy(x);bad['designs'][0]['batches'][0]['qc']['accepted']=[118];assert c.put('/api/factory/state',headers=A,json=bad).status_code==422
     r=c.put('/api/factory/state',headers=A,json=x);assert r.status_code==200,r.text
-    x=r.json();assert x['designs'][0]['supplier']=='Fabric Party';assert x['designs'][0]['sample_lot']=='S-42'
+    x=r.json();x.pop('catalog',None);assert x['designs'][0]['supplier']=='Fabric Party';assert x['designs'][0]['sample_lot']=='S-42'
     bad=deepcopy(x);bad['designs'][0]['batches'][0]['sizes']=['S','M'];assert c.put('/api/factory/state',headers=A,json=bad).status_code==409
     assert post(c).status_code==200;assert stocks('9001')==({'S':90,'M':128},2)
     # A true R36 stored document does not have new fields. Read it and post unchanged.
     old=body()['designs'];import json
     with database.tenant_scope('9002'),database.SessionLocal() as db:
         db.add(factory_api.FactoryState(id=1,revision=1,payload=json.dumps(old)));db.commit()
-    legacy=c.get('/api/factory/state',headers=B).json();assert legacy['designs'][0]['batches'][0]['sizes']==list(factory_api.SIZES)
+    legacy=c.get('/api/factory/state',headers=B).json();legacy.pop('catalog',None);assert legacy['designs'][0]['batches'][0]['sizes']==list(factory_api.SIZES)
     assert c.put('/api/factory/state',headers=B,json=legacy).status_code==200
 
 def test_r37_purchase_invoice_preview_and_scope(factory):
@@ -158,12 +158,12 @@ def test_r37_numeric_size_stock_transfer(factory):
 def test_r38_stable_display_ids(factory):
     c=factory; x=body();x['designs'][0]['display_id']='DS-999999';x['designs'][0]['batches'][0]['display_id']='PB-999999'
     r=c.put('/api/factory/state',headers=A,json=x);assert r.status_code==200,r.text
-    x=r.json();first=x['designs'][0];assert first['display_id']=='DS-000001';assert first['batches'][0]['display_id']=='PB-000001'
+    x=r.json();x.pop('catalog',None);first=x['designs'][0];assert first['display_id']=='DS-000001';assert first['batches'][0]['display_id']=='PB-000001'
     new=deepcopy(first);new['id']='D-new';new['batches'][0]['id']='B-new';new['name']='Second';x['designs'].insert(0,new)
     r=c.put('/api/factory/state',headers=A,json=x);assert r.status_code==200,r.text
     x=r.json();assert [d['display_id'] for d in x['designs']]==['DS-000002','DS-000001'];assert [d['batches'][0]['display_id'] for d in x['designs']]==['PB-000002','PB-000001']
     assert c.post('/api/factory/transfer',headers=A,json={'revision':2,'design_id':'D-test','batch_id':'B-test','sku':'DESIGN-PINK'}).status_code==200
-    x=c.get('/api/factory/state',headers=A).json();assert x['designs'][1]['display_id']=='DS-000001'
+    x=c.get('/api/factory/state',headers=A).json();x.pop('catalog',None);assert x['designs'][1]['display_id']=='DS-000001'
     assert c.put('/api/factory/state',headers=A,json=x).status_code==200
 
 

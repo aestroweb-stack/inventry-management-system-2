@@ -494,6 +494,7 @@ def reorder_list_to_excel(items: list[dict]) -> bytes:
             values = [sku, size, int(item.get("required_qty") or 0)]
             for col, value in enumerate(values, start=1):
                 cell = ws.cell(row=row_idx, column=col, value=value)
+                if isinstance(value, str): cell.data_type = "s"
                 cell.font = Font(name="Aptos", size=10, color="172B4D")
                 cell.alignment = Alignment(vertical="center", horizontal="right" if col == 3 else "left")
                 cell.border = Border(bottom=thin_line)

@@ -55,7 +55,7 @@
   }
   const hasSession = () => !!(clerk && clerk.session && clerk.user);
   async function removeBackendSession() {
-    try { await request('/api/clerk/logout','POST'); } catch {} // Only clears browser cookies.
+    try { await request('/api/clerk/logout','POST'); } catch {} // Server revokes the current account's MYRAA cookies.
   }
   async function exchange() {
     if (!hasSession()) throw new Error('Clerk session not available. Sign in again.');
