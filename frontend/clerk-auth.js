@@ -96,21 +96,40 @@
     try { return await exchangeInFlight; }
     finally { exchangeInFlight = null; }
   }
-  function refreshAppProfile(user) {
+  // Render only a backend-verified identity. Keep the previous verified photo
+  // during refresh of the same user; never reuse a different user's photo.
+  let navIdentity = null, navPhoto = null, navProfileVersion = 0;
+  function refreshAppProfile(user, forcePhoto = false) {
     if (!user) return;
-    const avatar=$('workspace-user-profile');
+    const avatar=$('workspace-user-profile'), name=$('workspace-user-name');
+    const label=String(user.display_name || user.email || 'Account').trim() || 'Account';
+    const identity=String(user.id || user.login_id || user.email || '');
     if(avatar) {
       const initial=avatar.querySelector('.workspace-avatar-initial');
-      if(initial){
-        initial.textContent=(user.display_name || 'M').charAt(0).toUpperCase();
-        if(user.photo_url){const img=document.createElement('img');img.className='myraa-nav-profile-photo';img.alt='';img.src=user.photo_url+'?v='+Date.now();img.onerror=()=>{img.remove();};initial.append(img);}
-      }
-      avatar.title=`${user.display_name} · ${user.role}`;
+      const same=navIdentity===identity && avatar.getAttribute('aria-busy')!=='true';
+      const photo=String(user.photo_url || '');
+      if(!same || navPhoto!==photo || forcePhoto) {
+        const version=++navProfileVersion;
+        if(!same){avatar.disabled=true;avatar.setAttribute('aria-busy','true');if(name)name.textContent='Account';if(initial)initial.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg>';}
+        const reveal=(img)=>{
+          if(version!==navProfileVersion)return;
+          if(initial){initial.textContent=label.charAt(0).toUpperCase();if(img)initial.append(img);}
+          if(name)name.textContent=label;
+          avatar.title=label;
+          avatar.disabled=false;avatar.removeAttribute('aria-busy');
+          navIdentity=identity;navPhoto=photo;
+        };
+        if(photo&&initial){
+          const img=document.createElement('img');img.className='myraa-nav-profile-photo';img.alt='';
+          let finished=false;const done=ok=>{if(finished)return;finished=true;clearTimeout(timer);reveal(ok?img:null)};
+          const timer=setTimeout(()=>done(false),5000);
+          img.onload=()=>done(true);img.onerror=()=>done(false);
+          try {const url=new URL(photo,location.origin);url.searchParams.set('v',String(Date.now()));img.src=url.href;}catch{done(false);}
+        }else reveal(null);
+      }else {if(name)name.textContent=label;avatar.title=label; if(initial&&!initial.querySelector('img'))initial.textContent=label.charAt(0).toUpperCase();}
     }
-    const name=$('workspace-user-name');if(name)name.textContent=user.display_name||'My account';
     if($('logout-button')) $('logout-button').hidden=false;
-    window.dispatchEvent(new CustomEvent('myraa:account', { detail: { name:user.display_name||'My account', email:user.email||'' } }));
-    // The full account label lives inside the profile menu, not in the cramped brand breadcrumb.
+    window.dispatchEvent(new CustomEvent('myraa:account', { detail: { name:label, email:user.email||'' } }));
   }
   async function signOut() {
     window.myraaAuthGate?.fail(new Error('Signed out of MYRAA'));
@@ -341,7 +360,7 @@
       try {const body=new FormData();body.append('file',file);
         const r=await fetch('/api/workspace-auth/me/photo',{method:'POST',body,credentials:'same-origin'});
         const result=await r.json().catch(()=>({}));if(!r.ok)throw new Error(result.detail||`HTTP ${r.status}`);
-        const profile=await request('/api/workspace-auth/me');account=profile;if(!profileDirty)showProfile(profile);else showProfilePhoto(profile);refreshAppProfile(profile);if(el)el.textContent='Photo uploaded.';
+        const profile=await request('/api/workspace-auth/me');account=profile;if(!profileDirty)showProfile(profile);else showProfilePhoto(profile);refreshAppProfile(profile,true);if(el)el.textContent='Photo uploaded.';
       }catch(err){if(el)el.textContent=err.message;}finally{profileBusy=false;e.target.value='';}
     });
   }

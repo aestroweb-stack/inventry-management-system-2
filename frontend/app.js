@@ -278,10 +278,10 @@ function switchView(name, { updateUrl = true, sku = "" } = {}) {
     detail.inert = false;
     if (pendingAddSize?.container === detail) closeAddSizeModal();
   }
-  window.scrollTo({ top: 0, left: 0, behavior: "auto" });
-  document.documentElement.scrollTop = 0;
-  document.body.scrollTop = 0;
-  $("stage")?.scrollTo?.({ top: 0, left: 0, behavior: "auto" });
+  if (changed) {
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    $("stage")?.scrollTo?.({ top: 0, left: 0, behavior: "instant" });
+  }
   document.querySelectorAll(".rail-link").forEach((b) => b.classList.toggle("is-active", b.dataset.view === (name === "detail" ? "products" : name)));
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("is-active", v.id === `view-${name}`));
   closeDrawer();
