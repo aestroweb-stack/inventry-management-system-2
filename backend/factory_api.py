@@ -3,7 +3,7 @@ Stock posting is server-derived, atomic, and immutable after transfer.
 """
 from datetime import date, datetime, timezone
 from typing import Annotated, Literal
-import base64, json, re, binascii
+import base64, json, re, binascii, hashlib
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, ConfigDict, ValidationError
 from sqlalchemy import Column, Integer, Text, text
@@ -20,7 +20,8 @@ ID = Annotated[str, Field(pattern=r'^[DB]-[a-zA-Z0-9]{1,64}$')]
 Qty = Annotated[int, Field(strict=True, ge=0, le=1000000)]
 Amount = Annotated[float, Field(ge=0, le=100000000, allow_inf_nan=False)]
 Positive = Annotated[float, Field(gt=0, le=1000000, allow_inf_nan=False)]
-Counts = Annotated[list[Qty], Field(min_length=6, max_length=6)]
+Counts = Annotated[list[Qty], Field(min_length=1, max_length=24)]
+SizeLabel = Annotated[str, Field(min_length=1, max_length=20)]
 Finish = Literal['Plain','Printed','Embroidered','Jacquard','Other']
 
 class FactoryState(Base):
@@ -47,12 +48,15 @@ class Transfer(Record):
     date: date; sku: Annotated[str,Field(min_length=1,max_length=64)]; qty: Counts; cost: Amount
 class Batch(Record):
     id: ID; date: date
+    sizes: Annotated[list[SizeLabel], Field(min_length=1,max_length=24)] = Field(default_factory=lambda:list(SIZES))
     purchases: list[Purchase]; issues: list[Issue]; cut: Cut | None
     jobs: list[Job]; qc: QC | None; transfer: Transfer | None
 class Design(Record):
     id: ID; name: Label; sku: Annotated[str,Field(max_length=64)]; date: date
     fabric: Label; finish: Finish; shade: Label; ref: Annotated[str,Field(max_length=300)]
     meters: Positive; width: Positive; swatch: Literal['sage','pink','blue']; photo: Annotated[str,Field(max_length=1400000)]
+    supplier: Annotated[str,Field(max_length=300)] = ""
+    sample_lot: Annotated[str,Field(max_length=300)] = ""
     batches: list[Batch]
 class Save(Record):
     revision: Annotated[int,Field(strict=True,ge=0)]; designs: list[Design]
@@ -77,6 +81,9 @@ def validate_designs(designs):
         for b in d.batches:
             if b.id in ids or not b.id.startswith('B-'): fail('Duplicate or invalid batch ID')
             ids.add(b.id)
+            if any(x!=x.strip().upper() or not re.fullmatch(r'[A-Z0-9][A-Z0-9 ._+/-]{0,19}',x) for x in b.sizes) or len(set(b.sizes))!=len(b.sizes): fail('Use unique uppercase size labels (max 20 characters)')
+            counts = ([b.cut.ratio,b.cut.actual] if b.cut else []) + ([b.qc.accepted,b.qc.rejected] if b.qc else []) + ([b.transfer.qty] if b.transfer else [])
+            if any(len(x)!=len(b.sizes) for x in counts): fail('Size quantities must match the batch sizes')
             lots={p.lot:p.meters for p in b.purchases}
             if len(lots)!=len(b.purchases): fail('Duplicate fabric lot')
             for i in b.issues:
@@ -100,7 +107,7 @@ def start(db):
         row=FactoryState(id=1,revision=0,payload='[]'); db.add(row); db.flush()
     return row
 
-def response(row): return {'revision':row.revision,'designs':json.loads(row.payload)}
+def response(row): return {'revision':row.revision,'designs':[Design.model_validate(d).model_dump(mode='json') for d in json.loads(row.payload)]}
 def ensure_rev(row, rev):
     if row.revision!=rev: fail('Records changed in another tab. Reload before saving.',409)
 def store(row,designs):
@@ -138,13 +145,17 @@ def factory_summary(db:Session=Depends(get_db)):
 async def save(request:Request, db:Session=Depends(get_db)):
     item=await parse(request,Save); validate_designs(item.designs)
     row=start(db); ensure_rev(row,item.revision)
-    old={d['id']:d for d in json.loads(row.payload)}
+    old={d['id']:d for d in response(row)['designs']}
     new={d.id:d for d in item.designs}
     for key,d in old.items():
         if key not in new: fail('Deleting design history is not supported',409)
         bnew={b.id:b for b in new[key].batches}
         for b in d['batches']:
             if b['id'] not in bnew: fail('Deleting batch history is not supported',409)
+            removed_lots={p['lot'] for p in b['purchases']}-{p.lot for p in bnew[b['id']].purchases}
+            for lot in removed_lots:
+                if db.query(FactoryAttachment.id).filter_by(scope=f"{key}:{b['id']}:invoice:{invoice_token(lot)}").first(): fail('Purchase invoice exists; preserve its lot record',409)
+            if b['cut'] and bnew[b['id']].sizes!=b['sizes']: fail('Sizes are locked after cutting; use a new batch',409)
             if b['transfer'] and (bnew[b['id']].model_dump(mode='json')!=b or new[key].sku!=d['sku']): fail('Transferred batch and design SKU are locked',409)
     for d in item.designs:
         prev={b['id']:b for b in old.get(d.id,{}).get('batches',[])}
@@ -166,7 +177,7 @@ async def transfer(request:Request,db:Session=Depends(get_db)):
     p=db.query(models.Product).filter_by(sku=item.sku.strip().upper(),is_deleted=False).one_or_none()
     if not p: fail('Create or link an existing catalog Master SKU first',409)
     pairs=[]
-    for size,qty in zip(SIZES,b.qc.accepted):
+    for size,qty in zip(b.sizes,b.qc.accepted):
         if not qty: continue
         v=db.query(models.Variant).filter_by(product_id=p.id,size=size,is_deleted=False).all()
         if len(v)!=1 or v[0].last_counted_at is None: fail(f'Create and count active inventory size {size} first',409)
@@ -200,6 +211,8 @@ class FactoryAttachment(Base):
     content = Column(LargeBinary, nullable=False)
     thumbnail = Column(LargeBinary, nullable=True)
 
+def invoice_token(lot): return hashlib.sha256(lot.encode('utf-8')).hexdigest()[:24]
+
 def attachment_scope(db, scope):
     if tenant_id() is None: fail('Seller authentication required',401)
     if scope == 'workspace': return
@@ -207,11 +220,26 @@ def attachment_scope(db, scope):
     row = db.get(FactoryState,1)
     designs = json.loads(row.payload) if row else []
     d = next((x for x in designs if x['id'] == parts[0]),None)
+    if d and len(parts)==4 and parts[2]=='invoice':
+        b=next((x for x in d['batches'] if x['id']==parts[1]),None)
+        if b and any(invoice_token(p['lot'])==parts[3] for p in b['purchases']): return
     if d and (len(parts)==1 or (len(parts)==3 and parts[2] in ('purchases','issue','cutting','jobs','qc','transfer') and any(b['id']==parts[1] for b in d['batches']))): return
     fail('Attachment record not found',404)
 
 def attachment_meta(r):
     return dict(id=r.id,scope=r.scope,filename=r.filename,mime=r.mime,size=r.size,created=r.created)
+
+@router.get('/legacy-attachments')
+def legacy_attachments(db:Session=Depends(get_db)):
+    if tenant_id() is None: fail('Seller authentication required',401)
+    rows=db.query(FactoryAttachment.id,FactoryAttachment.scope,FactoryAttachment.filename,FactoryAttachment.mime,FactoryAttachment.size,FactoryAttachment.created).filter(~FactoryAttachment.scope.contains(':invoice:')).order_by(FactoryAttachment.created.desc()).all()
+    return {'items':[attachment_meta(r) for r in rows]}
+
+@router.get('/invoice-scope')
+def invoice_scope(design_id:str,batch_id:str,lot:str,db:Session=Depends(get_db)):
+    scope=f'{design_id}:{batch_id}:invoice:{invoice_token(lot)}'
+    attachment_scope(db,scope)
+    return {'scope':scope}
 
 @router.get('/attachments')
 def attachments(scope:str='workspace',db:Session=Depends(get_db)):
@@ -258,7 +286,7 @@ def attachment_file(key:str,thumbnail:bool=False,download:bool=False,db:Session=
     if not r: fail('Attachment not found',404)
     if thumbnail and not r.thumbnail: fail('No thumbnail',404)
     mime='image/jpeg' if thumbnail else r.mime
-    disposition='attachment' if download or mime=='application/pdf' else 'inline'
+    disposition='attachment' if download else 'inline'
     return Response(r.thumbnail if thumbnail else r.content,media_type=mime,headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Disposition':disposition+"; filename*=UTF-8''"+quote(r.filename,safe='')})
 
 @router.delete('/attachments/{key}')

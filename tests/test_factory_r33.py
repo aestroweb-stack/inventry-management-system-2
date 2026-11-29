@@ -114,3 +114,42 @@ def test_r35_summary_live_and_seller_scoped(factory):
     summary.update(active_batches=0,ready_pieces=0,transferred_pieces=198)
     assert c.get('/api/factory/summary',headers=A).json()==summary
     assert c.get('/api/factory/summary',headers=B).json()==empty
+
+def test_r37_custom_sizes_and_legacy(factory):
+    c=factory;x=body();d=x['designs'][0];d.update(supplier='Fabric Party',sample_lot='S-42');b=d['batches'][0]
+    b.update(sizes=['M','S']);b['cut'].update(ratio=[3,2],actual=[120,80]);b['qc'].update(accepted=[118,80],rejected=[2,0]);
+    bad=deepcopy(x);bad['designs'][0]['batches'][0]['sizes']=['M','M'];assert c.put('/api/factory/state',headers=A,json=bad).status_code==422
+    bad=deepcopy(x);bad['designs'][0]['batches'][0]['qc']['accepted']=[118];assert c.put('/api/factory/state',headers=A,json=bad).status_code==422
+    r=c.put('/api/factory/state',headers=A,json=x);assert r.status_code==200,r.text
+    x=r.json();assert x['designs'][0]['supplier']=='Fabric Party';assert x['designs'][0]['sample_lot']=='S-42'
+    bad=deepcopy(x);bad['designs'][0]['batches'][0]['sizes']=['S','M'];assert c.put('/api/factory/state',headers=A,json=bad).status_code==409
+    assert post(c).status_code==200;assert stocks('9001')==({'S':90,'M':128},2)
+    # A true R36 stored document does not have new fields. Read it and post unchanged.
+    old=body()['designs'];import json
+    with database.tenant_scope('9002'),database.SessionLocal() as db:
+        db.add(factory_api.FactoryState(id=1,revision=1,payload=json.dumps(old)));db.commit()
+    legacy=c.get('/api/factory/state',headers=B).json();assert legacy['designs'][0]['batches'][0]['sizes']==list(factory_api.SIZES)
+    assert c.put('/api/factory/state',headers=B,json=legacy).status_code==200
+
+def test_r37_purchase_invoice_preview_and_scope(factory):
+    c=factory;assert c.put('/api/factory/state',headers=A,json=body()).status_code==200
+    query={'design_id':'D-test','batch_id':'B-test','lot':'L1'}
+    scope=c.get('/api/factory/invoice-scope',params=query,headers=A).json()['scope']
+    assert c.get('/api/factory/invoice-scope',params=query,headers=B).status_code==404
+    assert c.get('/api/factory/invoice-scope',params={**query,'lot':'missing'},headers=A).status_code==404
+    raw=b'%PDF-1.4\n% test invoice\n%%EOF';r=c.post('/api/factory/attachments',params={'scope':scope,'filename':'invoice.pdf'},content=raw,headers=A);assert r.status_code==200,r.text
+    url='/api/factory/attachments/'+r.json()['id'];view=c.get(url,headers=A);assert view.content==raw and view.headers['content-disposition'].startswith('inline');assert c.get(url+'?download=true',headers=A).headers['content-disposition'].startswith('attachment');assert c.get(url,headers=B).status_code==404
+    old=c.post('/api/factory/attachments',params={'scope':'workspace','filename':'old.pdf'},content=raw,headers=A);assert old.status_code==200
+    assert [f['id'] for f in c.get('/api/factory/legacy-attachments',headers=A).json()['items']]==[old.json()['id']]
+    assert c.get('/api/factory/legacy-attachments',headers=B).json()['items']==[]
+
+def test_r37_numeric_size_stock_transfer(factory):
+    with database.tenant_scope('9001'),database.SessionLocal() as db:
+        p=db.query(models.Product).filter_by(sku='DESIGN-PINK').one()
+        for size in ('28','30','32'):
+            db.add(models.Variant(product_id=p.id,size=size,variant_code='DESIGN-PINK-'+size,current_stock=5,last_counted_at=datetime.now(timezone.utc)))
+        db.commit()
+    x=body();b=x['designs'][0]['batches'][0];b.update(sizes=['28','30','32']);b['cut'].update(ratio=[1,2,1],actual=[50,100,50]);b['qc'].update(accepted=[49,100,49],rejected=[1,0,1]);r=factory.put('/api/factory/state',headers=A,json=x);assert r.status_code==200,r.text
+    assert post(factory).status_code==200
+    assert stocks('9001')==({'S':10,'M':10,'28':54,'30':105,'32':54},3)
+    assert post(factory,2).status_code==409
