@@ -4,9 +4,9 @@ from playwright.sync_api import sync_playwright
 import json, os, tempfile
 p=Path(__file__).resolve().parents[1]/'frontend'
 out=Path(os.environ.get('MYRAA_SCREENSHOT_DIR') or tempfile.mkdtemp(prefix='myraa-r40-'));out.mkdir(exist_ok=True,parents=True)
-s=(p/'factory-studio.html').read_text().replace('<link rel="stylesheet" href="factory-studio-r34.css?v=nov30-r40">','<style>'+(p/'factory-studio-r34.css').read_text()+'</style>')
-for f in ['numeric-entry-r37.js','factory-r40.js','factory-studio-r34.js']:
- s=s.replace(f'<script src="{f}?v={"nov30-r41" if f=="factory-r40.js" else "nov30-r40"}"></script>','<script>'+(p/f).read_text()+'</script>')
+s=(p/'factory-studio.html').read_text().replace('<link rel="stylesheet" href="factory-studio-r34.css?v=nov30-r42">','<style>'+(p/'factory-studio-r34.css').read_text()+'</style>')
+for f in ['numeric-entry-r37.js','factory-r40.js','factory-r42.js','factory-studio-r34.js']:
+ s=s.replace(f'<script src="{f}?v={"nov30-r40" if f=="numeric-entry-r37.js" else "nov30-r42"}"></script>','<script>'+(p/f).read_text()+'</script>')
 state={'revision':1,'designs':[],'catalog':{}}
 for i in range(1,16):
  day='2026-11-29' if i!=15 else '2026-11-30';lot=f'DEMO-{i}';sku=f'SKU-{i:02}'
@@ -30,7 +30,7 @@ with sync_playwright() as pw:
   if width==390:pg.screenshot(path=str(out/'MYRAA_R40_Mobile_Transfer.png'))
   if width==1440:pg.screenshot(path=str(out/'MYRAA_R40_Transfer.png'))
   pg.get_by_role('button',name='Cancel').click();pg.locator('[data-batch]').click();pg.wait_for_function("window.exportURL && window.exportURL.includes('batch_id=B-test15')")
-  pg.get_by_role('button',name='View design file →').click();assert pg.get_by_text('Fabric purchases',exact=True).count()==1;assert pg.get_by_role('button',name='Download design Excel').count()==1;pg.get_by_role('button',name='← Back',exact=True).click();assert pg.evaluate('page')=='transfer'
+  pg.get_by_role('button',name='View design file').click();assert pg.get_by_text('Fabric purchases',exact=True).count()==1;assert pg.get_by_role('button',name='Download design Excel').count()==1;pg.get_by_role('button',name='Back',exact=True).click();assert pg.evaluate('page')=='transfer'
  pg.evaluate("go('history');r40PageState.clear();render()");pg.screenshot(path=str(out/'MYRAA_R40_History.png'),full_page=True)
  pg.set_viewport_size({'width':390,'height':844});pg.evaluate("go('dashboard');r40PageState.clear();render()");pg.screenshot(path=str(out/'MYRAA_R40_Mobile_Overview.png'),full_page=True)
  assert not errors,errors;print('PASS: six widths; overview, history, lookbook, all six stage pickers, search, date filter, transfer confirmation and export URL');print(out);b.close()

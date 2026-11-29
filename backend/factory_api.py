@@ -30,6 +30,12 @@ class FactoryState(Base):
     revision = Column(Integer, nullable=False)
     payload = Column(Text, nullable=False)
 
+class FactoryDeletedReference(Base):
+    """Retired empty-record keys, so a displayed ID is never reissued."""
+    __tablename__ = 'myraa_factory_deleted_references'
+    key = Column(Text, primary_key=True)
+    display_id = Column(Text, nullable=False, unique=True)
+
 class Record(BaseModel):
     model_config = ConfigDict(extra='forbid')
 class Purchase(Record):
@@ -111,7 +117,7 @@ def start(db):
         row=FactoryState(id=1,revision=0,payload='[]'); db.add(row); db.flush()
     return row
 
-def assign_display_ids(designs, previous=()):
+def assign_display_ids(designs, previous=(), retired=()):
     """Stable seller-local references. Server owns numbers; internal keys never change.
     Existing legacy rows acquire references in stored order, without renaming attachments.
     """
@@ -124,7 +130,7 @@ def assign_display_ids(designs, previous=()):
         if not previous:
             known = {x.id: x.display_id for x in current if re.fullmatch(prefix+r'-[0-9]{6,}', x.display_id)}
         if len(set(known.values())) != len(known): fail('Duplicate factory reference; contact administrator',409)
-        counter = max((int(v.split('-')[1]) for v in known.values()), default=0)
+        counter = max([int(v.split('-')[1]) for v in known.values()]+[int(v.split('-')[1]) for v in retired if re.fullmatch(prefix+r'-[0-9]{6,}', v)]+[0])
         for x in current:
             if x.id not in known:
                 counter += 1; known[x.id] = f'{prefix}-{counter:06d}'
@@ -175,7 +181,11 @@ async def save(request:Request, db:Session=Depends(get_db)):
     for d in item.designs:
         d.display_id = ''
         for b in d.batches: b.display_id = ''
-    assign_display_ids(item.designs, [Design.model_validate(d) for d in old.values()])
+    FactoryDeletedReference.__table__.create(db.connection(), checkfirst=True)
+    retired = db.query(FactoryDeletedReference).all()
+    retired_keys = {r.key for r in retired}
+    if any(d.id in retired_keys or any(b.id in retired_keys for b in d.batches) for d in item.designs): fail('Deleted factory IDs cannot be reused',409)
+    assign_display_ids(item.designs, [Design.model_validate(d) for d in old.values()], [r.display_id for r in retired])
     new={d.id:d for d in item.designs}
     for key,d in old.items():
         if key not in new: fail('Deleting design history is not supported',409)
@@ -185,6 +195,9 @@ async def save(request:Request, db:Session=Depends(get_db)):
             removed_lots={p['lot'] for p in b['purchases']}-{p.lot for p in bnew[b['id']].purchases}
             for lot in removed_lots:
                 if db.query(FactoryAttachment.id).filter_by(scope=f"{key}:{b['id']}:invoice:{invoice_token(lot)}").first(): fail('Purchase invoice exists; preserve its lot record',409)
+            changed = bnew[b['id']].model_dump(mode='json')
+            if b['cut'] and (b['jobs'] or b['qc']) and changed['cut'] != b['cut']: fail('Cutting is locked until dependent job and QC records are removed',409)
+            if b['qc'] and changed['jobs'] != b['jobs']: fail('Job work is locked until dependent QC record is removed',409)
             if b['cut'] and bnew[b['id']].sizes!=b['sizes']: fail('Sizes are locked after cutting; use a new batch',409)
             if b['transfer'] and (bnew[b['id']].model_dump(mode='json')!=b or new[key].sku!=d['sku']): fail('Transferred batch and design SKU are locked',409)
     for d in item.designs:
@@ -192,6 +205,35 @@ async def save(request:Request, db:Session=Depends(get_db)):
         for b in d.batches:
             if b.transfer and not prev.get(b.id,{}).get('transfer'): fail('Use inventory transfer endpoint',409)
     store(row,item.designs); result=with_catalog(db,response(row)); db.commit(); return result
+
+class DeleteEmpty(Record):
+    revision: Annotated[int,Field(strict=True,ge=0)]
+    design_id: ID
+    batch_id: ID | None = None
+
+@router.post('/delete-empty')
+def delete_empty(item:DeleteEmpty, db:Session=Depends(get_db)):
+    """Explicitly remove an empty record only, preserving historical IDs and files."""
+    row=start(db); ensure_rev(row,item.revision)
+    designs=[Design.model_validate(d) for d in response(row)['designs']]
+    d=next((d for d in designs if d.id==item.design_id),None)
+    if not d: fail('Design not found',404)
+    if item.batch_id:
+        b=next((b for b in d.batches if b.id==item.batch_id),None)
+        if not b: fail('Batch not found',404)
+        if b.purchases or b.issues or b.cut or b.jobs or b.qc or b.transfer: fail('Remove dependent production records before deleting this batch; transferred batches cannot be deleted',409)
+        prefix=f'{d.id}:{b.id}'
+        removed=b
+    else:
+        if d.batches: fail('Remove empty production batches before deleting a design',409)
+        prefix=d.id
+        removed=d
+    if db.query(FactoryAttachment.id).filter((FactoryAttachment.scope==prefix) | FactoryAttachment.scope.startswith(prefix+':')).first(): fail('Linked attachments exist; preserve or remove the files before deleting this record',409)
+    FactoryDeletedReference.__table__.create(db.connection(),checkfirst=True)
+    db.add(FactoryDeletedReference(key=removed.id,display_id=removed.display_id))
+    if item.batch_id: d.batches.remove(removed)
+    else: designs.remove(d)
+    store(row,designs); result=with_catalog(db,response(row)); db.commit(); return result
 
 @router.post('/transfer')
 async def transfer(request:Request,db:Session=Depends(get_db)):
