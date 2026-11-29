@@ -153,3 +153,27 @@ def test_r37_numeric_size_stock_transfer(factory):
     assert post(factory).status_code==200
     assert stocks('9001')==({'S':10,'M':10,'28':54,'30':105,'32':54},3)
     assert post(factory,2).status_code==409
+
+
+def test_r38_stable_display_ids(factory):
+    c=factory; x=body();x['designs'][0]['display_id']='DS-999999';x['designs'][0]['batches'][0]['display_id']='PB-999999'
+    r=c.put('/api/factory/state',headers=A,json=x);assert r.status_code==200,r.text
+    x=r.json();first=x['designs'][0];assert first['display_id']=='DS-000001';assert first['batches'][0]['display_id']=='PB-000001'
+    new=deepcopy(first);new['id']='D-new';new['batches'][0]['id']='B-new';new['name']='Second';x['designs'].insert(0,new)
+    r=c.put('/api/factory/state',headers=A,json=x);assert r.status_code==200,r.text
+    x=r.json();assert [d['display_id'] for d in x['designs']]==['DS-000002','DS-000001'];assert [d['batches'][0]['display_id'] for d in x['designs']]==['PB-000002','PB-000001']
+    assert c.post('/api/factory/transfer',headers=A,json={'revision':2,'design_id':'D-test','batch_id':'B-test','sku':'DESIGN-PINK'}).status_code==200
+    x=c.get('/api/factory/state',headers=A).json();assert x['designs'][1]['display_id']=='DS-000001'
+    assert c.put('/api/factory/state',headers=A,json=x).status_code==200
+
+
+def test_r38_seed_safe_idempotent(factory):
+    from seed_factory_r38 import seed
+    c=factory;assert c.put('/api/factory/state',headers=A,json=body()).status_code==200
+    dbfile=database.tenant_root('9001')/'inventory.db';before=stocks('9001')
+    assert seed(dbfile)==(6,7)
+    assert len(c.get('/api/factory/state',headers=A).json()['designs'])==1
+    assert seed(dbfile,True)==(6,7);assert seed(dbfile,True)==(0,7)
+    x=c.get('/api/factory/state',headers=A).json();assert len(x['designs'])==7;assert len({d['display_id'] for d in x['designs']})==7
+    assert all(d['sku']=='' and all(b['transfer'] is None for b in d['batches']) for d in x['designs'][1:])
+    assert stocks('9001')==before;assert c.get('/api/factory/state',headers=B).json()['designs']==[]

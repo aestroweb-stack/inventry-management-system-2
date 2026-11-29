@@ -48,6 +48,7 @@ class Transfer(Record):
     date: date; sku: Annotated[str,Field(min_length=1,max_length=64)]; qty: Counts; cost: Amount
 class Batch(Record):
     id: ID; date: date
+    display_id: Annotated[str, Field(max_length=32)] = ""
     sizes: Annotated[list[SizeLabel], Field(min_length=1,max_length=24)] = Field(default_factory=lambda:list(SIZES))
     purchases: list[Purchase]; issues: list[Issue]; cut: Cut | None
     jobs: list[Job]; qc: QC | None; transfer: Transfer | None
@@ -55,6 +56,7 @@ class Design(Record):
     id: ID; name: Label; sku: Annotated[str,Field(max_length=64)]; date: date
     fabric: Label; finish: Finish; shade: Label; ref: Annotated[str,Field(max_length=300)]
     meters: Positive; width: Positive; swatch: Literal['sage','pink','blue']; photo: Annotated[str,Field(max_length=1400000)]
+    display_id: Annotated[str, Field(max_length=32)] = ""
     supplier: Annotated[str,Field(max_length=300)] = ""
     sample_lot: Annotated[str,Field(max_length=300)] = ""
     batches: list[Batch]
@@ -107,7 +109,29 @@ def start(db):
         row=FactoryState(id=1,revision=0,payload='[]'); db.add(row); db.flush()
     return row
 
-def response(row): return {'revision':row.revision,'designs':[Design.model_validate(d).model_dump(mode='json') for d in json.loads(row.payload)]}
+def assign_display_ids(designs, previous=()):
+    """Stable seller-local references. Server owns numbers; internal keys never change.
+    Existing legacy rows acquire references in stored order, without renaming attachments.
+    """
+    for prefix, current, old in (
+        ('DS', designs, previous),
+        ('PB', [b for d in designs for b in d.batches], [b for d in previous for b in d.batches]),
+    ):
+        known = {x.id: x.display_id for x in old if re.fullmatch(prefix+r'-[0-9]{6,}', x.display_id)}
+        # When reading a stored row, preserve its own already-assigned codes.
+        if not previous:
+            known = {x.id: x.display_id for x in current if re.fullmatch(prefix+r'-[0-9]{6,}', x.display_id)}
+        if len(set(known.values())) != len(known): fail('Duplicate factory reference; contact administrator',409)
+        counter = max((int(v.split('-')[1]) for v in known.values()), default=0)
+        for x in current:
+            if x.id not in known:
+                counter += 1; known[x.id] = f'{prefix}-{counter:06d}'
+            x.display_id = known[x.id]
+    return designs
+
+def response(row):
+    designs = assign_display_ids([Design.model_validate(d) for d in json.loads(row.payload)])
+    return {'revision':row.revision,'designs':[d.model_dump(mode='json') for d in designs]}
 def ensure_rev(row, rev):
     if row.revision!=rev: fail('Records changed in another tab. Reload before saving.',409)
 def store(row,designs):
@@ -146,6 +170,10 @@ async def save(request:Request, db:Session=Depends(get_db)):
     item=await parse(request,Save); validate_designs(item.designs)
     row=start(db); ensure_rev(row,item.revision)
     old={d['id']:d for d in response(row)['designs']}
+    for d in item.designs:
+        d.display_id = ''
+        for b in d.batches: b.display_id = ''
+    assign_display_ids(item.designs, [Design.model_validate(d) for d in old.values()])
     new={d.id:d for d in item.designs}
     for key,d in old.items():
         if key not in new: fail('Deleting design history is not supported',409)
@@ -166,7 +194,7 @@ async def save(request:Request, db:Session=Depends(get_db)):
 @router.post('/transfer')
 async def transfer(request:Request,db:Session=Depends(get_db)):
     item=await parse(request,Post); row=start(db); ensure_rev(row,item.revision)
-    designs=[Design.model_validate(d) for d in json.loads(row.payload)]; validate_designs(designs)
+    designs=[Design.model_validate(d) for d in response(row)['designs']]; validate_designs(designs)
     d=next((d for d in designs if d.id==item.design_id),None)
     b=next((b for b in d.batches if b.id==item.batch_id),None) if d else None
     if not b: fail('Batch not found',404)
