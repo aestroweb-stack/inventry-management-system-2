@@ -100,3 +100,17 @@ def test_r34_attachments(factory):
     assert c.get('/api/factory/state',headers=A).json()['revision']==1
     assert c.delete(url,headers=A).status_code==200
     assert c.get(url,headers=A).status_code==404
+
+def test_r35_summary_live_and_seller_scoped(factory):
+    c=factory
+    assert c.get('/api/factory/summary').status_code==401
+    empty={'designs':0,'active_batches':0,'purchased_meters':0,'cut_pieces':0,'ready_pieces':0,'transferred_pieces':0}
+    assert c.get('/api/factory/summary',headers=A).json()==empty
+    assert c.put('/api/factory/state',headers=A,json=body()).status_code==200
+    summary={'designs':1,'active_batches':1,'purchased_meters':300,'cut_pieces':200,'ready_pieces':198,'transferred_pieces':0}
+    assert c.get('/api/factory/summary',headers=A).json()==summary
+    assert c.get('/api/factory/summary',headers=B).json()==empty
+    assert post(c).status_code==200
+    summary.update(active_batches=0,ready_pieces=0,transferred_pieces=198)
+    assert c.get('/api/factory/summary',headers=A).json()==summary
+    assert c.get('/api/factory/summary',headers=B).json()==empty

@@ -122,6 +122,18 @@ def read(db:Session=Depends(get_db)):
     row=db.get(FactoryState,1)
     return response(row) if row else {'revision':0,'designs':[]}
 
+@router.get('/summary')
+def factory_summary(db:Session=Depends(get_db)):
+    if tenant_id() is None: fail('Seller authentication required',401)
+    row=db.get(FactoryState,1)
+    designs=json.loads(row.payload) if row else []
+    batches=[b for d in designs for b in d['batches']]
+    return {'designs':len(designs), 'active_batches':sum(not b['transfer'] for b in batches),
+            'purchased_meters':round(sum(x['meters'] for b in batches for x in b['purchases']),2),
+            'cut_pieces':sum(sum(b['cut']['actual']) for b in batches if b['cut']),
+            'ready_pieces':sum(sum(b['qc']['accepted']) for b in batches if b['qc'] and not b['transfer']),
+            'transferred_pieces':sum(sum(b['transfer']['qty']) for b in batches if b['transfer'])}
+
 @router.put('/state')
 async def save(request:Request, db:Session=Depends(get_db)):
     item=await parse(request,Save); validate_designs(item.designs)

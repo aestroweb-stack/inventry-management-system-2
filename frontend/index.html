@@ -32,6 +32,7 @@
 <link rel="stylesheet" href="/app/purchase-returns.css?v=nov28-r31">
 <script defer src="/app/pwa-install.js?v=nov27-r26-retry1"></script>
 <link rel="stylesheet" href="/app/myraa-motion.css?v=nov27-r28">
+<link rel="stylesheet" href="/app/factory-shell-r35.css?v=nov29-r35">
 </head>
 <body>
 
@@ -132,6 +133,9 @@
     </section>
       <div id="summary-row" class="summary-row"></div>
 
+      <section class="factory-summary-r35" aria-labelledby="factory-summary-heading">
+        <div class="factory-summary-head"><div><span class="section-eyebrow">MANUFACTURING · LIVE PRODUCTION</span><h2 id="factory-summary-heading"><i class="fa-solid fa-industry" aria-hidden="true"></i> Factory Studio</h2><p class="hint" id="factory-summary-status" role="status">Production summary</p></div><button type="button" class="btn-secondary" id="factory-summary-open">Open Factory Studio <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button></div>
+        <div class="factory-summary-grid"><div class="factory-summary-stat"><i class="fa-solid fa-book" aria-hidden="true"></i><div><small>Fabric designs</small><strong data-factory-stat="designs">—</strong></div></div><div class="factory-summary-stat"><i class="fa-solid fa-layer-group" aria-hidden="true"></i><div><small>Active batches</small><strong data-factory-stat="active_batches">—</strong></div></div><div class="factory-summary-stat"><i class="fa-solid fa-scroll" aria-hidden="true"></i><div><small>Fabric purchased</small><strong data-factory-stat="purchased_meters">—</strong></div></div><div class="factory-summary-stat"><i class="fa-solid fa-box" aria-hidden="true"></i><div><small>Ready for transfer</small><strong data-factory-stat="ready_pieces">—</strong></div></div><div class="factory-summary-stat"><i class="fa-solid fa-circle-check" aria-hidden="true"></i><div><small>Transferred pieces</small><strong data-factory-stat="transferred_pieces">—</strong></div></div></div></section>
       <div class="dashboard-analytics-grid">
         <div class="panel chart-panel myraa-movers-panel">
           <div class="chart-head"><div><span class="section-eyebrow">LIVE INTELLIGENCE</span><h2><i class="fa-solid fa-chart-line"></i> Top Movers</h2><p class="hint">Top ordered designs · pending and dispatched orders included</p></div>
@@ -369,7 +373,7 @@
 
     <!-- ================= PACKING PICKLIST / BRAND SYNC ================= -->
     <section id="view-factory" class="view">
-      <iframe id="factory-frame" title="Factory Studio production workspace" scrolling="no" style="width:100%;height:650px;min-height:0;border:0;border-radius:12px;display:block" referrerpolicy="same-origin"></iframe>
+      <div class="factory-shell-r35"><nav class="factory-nav-r35" aria-label="Factory Studio pages"><div class="factory-nav-heading"><span>PRODUCTION WORKSPACE</span><strong>Factory Studio</strong></div><div class="factory-nav-buttons"><button type="button" data-factory-page="dashboard" aria-current="page"><i class="fa-solid fa-chart-pie" aria-hidden="true"></i><span>Factory Overview</span></button><button type="button" data-factory-page="lookbook" aria-current="false"><i class="fa-solid fa-images" aria-hidden="true"></i><span>Sample Lookbook</span></button><button type="button" data-factory-page="purchases" aria-current="false"><i class="fa-solid fa-cart-shopping" aria-hidden="true"></i><span>Fabric Purchasing</span></button><button type="button" data-factory-page="issue" aria-current="false"><i class="fa-solid fa-arrow-right-to-bracket" aria-hidden="true"></i><span>Fabric Issue</span></button><button type="button" data-factory-page="cutting" aria-current="false"><i class="fa-solid fa-scissors" aria-hidden="true"></i><span>Cutting & Planning</span></button><button type="button" data-factory-page="jobs" aria-current="false"><i class="fa-solid fa-shirt" aria-hidden="true"></i><span>Stitching & Job Work</span></button><button type="button" data-factory-page="qc" aria-current="false"><i class="fa-solid fa-shield-check" aria-hidden="true"></i><span>Finishing & QC</span></button><button type="button" data-factory-page="transfer" aria-current="false"><i class="fa-solid fa-boxes-stacked" aria-hidden="true"></i><span>Inventory Transfer</span></button><button type="button" data-factory-page="history" aria-current="false"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><span>Repeat & History</span></button></div><label class="factory-nav-compact">Factory Studio<select id="factory-page-select" aria-label="Factory Studio page"><option value="dashboard">Factory Overview</option><option value="lookbook">Sample Lookbook</option><option value="purchases">Fabric Purchasing</option><option value="issue">Fabric Issue</option><option value="cutting">Cutting & Planning</option><option value="jobs">Stitching & Job Work</option><option value="qc">Finishing & QC</option><option value="transfer">Inventory Transfer</option><option value="history">Repeat & History</option></select></label></nav><div class="factory-frame-wrap"><iframe id="factory-frame" title="Factory Studio production workspace" scrolling="no" referrerpolicy="same-origin"></iframe></div></div>
     </section>
     <section id="view-packing" class="view packing-sync">
       <header class="view-head"><div><h1>Packing Picklist Generator</h1><p class="sub">Consolidate synced brands into registered Master SKUs, grouped by packing party.</p></div></header>
@@ -582,10 +586,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 <script src="myraa-feedback.js?v=nov25-r13"></script>
 <script src="myraa-auth-gate.js?v=nov24-r4"></script>
-<script>
-window.addEventListener('message',function(e){var f=document.getElementById('factory-frame');if(e.origin!==location.origin||e.source!==f.contentWindow||!f.hasAttribute('src'))return;if(e.data?.type==='myraa:factory-height'&&Number.isFinite(e.data.height))f.style.height=Math.max(1,Math.ceil(e.data.height))+'px';if(e.data?.type==='myraa:factory-top'){window.scrollTo(0,Math.max(0,window.scrollY+f.getBoundingClientRect().top-100));}});
-window.addEventListener('myraa:view',function(e){var frame=document.getElementById('factory-frame');if(e.detail==='factory'){if(!frame.hasAttribute('src')){frame.style.height='650px';frame.src='/app/factory-studio.html?v=nov29-r34';}}else if(frame.hasAttribute('src'))frame.removeAttribute('src');});
-</script>
+<script src="/app/factory-shell-r35.js?v=nov29-r35"></script>
 <script src="app.js?v=nov27-r23"></script>
 <script src="myraa-signature-v3.js?v=nov24-r4"></script>
 <script src="packing-picklist.js?v=nov25-r15"></script>
