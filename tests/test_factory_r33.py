@@ -76,3 +76,27 @@ def test_partial_qc_block(factory):
     assert factory.put('/api/factory/state',headers=A,json=x).status_code==200
     assert post(factory).status_code==409
     assert stocks('9001')==({'S':10,'M':10},0)
+
+def test_r34_attachments(factory):
+    from PIL import Image
+    from io import BytesIO
+    out=BytesIO();Image.new('RGB',(640,480),'green').save(out,'PNG');raw=out.getvalue()
+    c=factory
+    assert c.get('/api/factory/attachments').status_code==401
+    assert c.post('/api/factory/attachments?filename=sample.png',headers=A,content=b'not image').status_code==422
+    assert c.post('/api/factory/attachments?scope=D-test&filename=sample.png',headers=A,content=raw).status_code==404
+    assert c.put('/api/factory/state',headers=A,json=body()).status_code==200
+    r=c.post('/api/factory/attachments?scope=D-test:B-test:cutting&filename=sample.png',headers=A,content=raw);assert r.status_code==200,r.text
+    key=r.json()['id'];url='/api/factory/attachments/'+key
+    assert c.get(url,headers=A).content==raw
+    assert c.get(url,headers=A).headers['content-disposition'].startswith('inline')
+    assert c.get(url+'?download=true',headers=A).headers['content-disposition'].startswith('attachment')
+    thumb=c.get(url+'?thumbnail=true',headers=A);assert thumb.status_code==200
+    assert Image.open(BytesIO(thumb.content)).width==320
+    assert c.get(url,headers=B).status_code==404
+    assert c.delete(url,headers=B).status_code==404
+    assert c.get('/api/factory/attachments?scope=D-test:B-test:cutting',headers=A).json()['items'][0]['id']==key
+    assert c.get('/api/factory/attachments',headers=A).json()['items']==[]
+    assert c.get('/api/factory/state',headers=A).json()['revision']==1
+    assert c.delete(url,headers=A).status_code==200
+    assert c.get(url,headers=A).status_code==404

@@ -369,7 +369,7 @@
 
     <!-- ================= PACKING PICKLIST / BRAND SYNC ================= -->
     <section id="view-factory" class="view">
-      <iframe id="factory-frame" title="Factory Studio production workspace" style="width:100%;height:calc(100dvh - 115px);min-height:440px;border:0;border-radius:12px;display:block" referrerpolicy="same-origin"></iframe>
+      <iframe id="factory-frame" title="Factory Studio production workspace" scrolling="no" style="width:100%;height:650px;min-height:0;border:0;border-radius:12px;display:block" referrerpolicy="same-origin"></iframe>
     </section>
     <section id="view-packing" class="view packing-sync">
       <header class="view-head"><div><h1>Packing Picklist Generator</h1><p class="sub">Consolidate synced brands into registered Master SKUs, grouped by packing party.</p></div></header>
@@ -583,7 +583,8 @@
 <script src="myraa-feedback.js?v=nov25-r13"></script>
 <script src="myraa-auth-gate.js?v=nov24-r4"></script>
 <script>
-window.addEventListener('myraa:view',function(e){var frame=document.getElementById('factory-frame');if(e.detail==='factory'){if(!frame.hasAttribute('src'))frame.src='/app/factory-studio.html?v=nov29-r33';}else if(frame.hasAttribute('src'))frame.removeAttribute('src');});
+window.addEventListener('message',function(e){var f=document.getElementById('factory-frame');if(e.origin!==location.origin||e.source!==f.contentWindow||!f.hasAttribute('src'))return;if(e.data?.type==='myraa:factory-height'&&Number.isFinite(e.data.height))f.style.height=Math.max(1,Math.ceil(e.data.height))+'px';if(e.data?.type==='myraa:factory-top'){window.scrollTo(0,Math.max(0,window.scrollY+f.getBoundingClientRect().top-100));}});
+window.addEventListener('myraa:view',function(e){var frame=document.getElementById('factory-frame');if(e.detail==='factory'){if(!frame.hasAttribute('src')){frame.style.height='650px';frame.src='/app/factory-studio.html?v=nov29-r34';}}else if(frame.hasAttribute('src'))frame.removeAttribute('src');});
 </script>
 <script src="app.js?v=nov27-r23"></script>
 <script src="myraa-signature-v3.js?v=nov24-r4"></script>

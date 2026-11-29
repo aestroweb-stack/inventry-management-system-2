@@ -166,3 +166,92 @@ async def transfer(request:Request,db:Session=Depends(get_db)):
         inventory_service.apply_stock_change(db,v,qty,models.TransactionType.RESTOCK,reference=f'factory:{b.id}',created_by='factory_studio')
         v.last_counted_at=datetime.now(timezone.utc); alert_service.check_variant_alert(db,v)
     store(row,designs); result=response(row); db.commit(); return result
+
+# R34: attachments are separate from the versioned production document.
+from io import BytesIO
+from uuid import uuid4
+from urllib.parse import quote
+from sqlalchemy import String, LargeBinary, func
+from fastapi.responses import Response
+from PIL import Image, ImageOps, UnidentifiedImageError
+
+FILE_LIMIT = 20 * 1024 * 1024
+ATTACHMENT_LIMIT = 200 * 1024 * 1024  # initial seller pilot budget
+class FactoryAttachment(Base):
+    __tablename__ = 'myraa_factory_attachments'
+    id = Column(String(32), primary_key=True)
+    scope = Column(String(160), nullable=False, index=True)
+    filename = Column(String(250), nullable=False)
+    mime = Column(String(40), nullable=False)
+    size = Column(Integer, nullable=False)
+    created = Column(String(40), nullable=False)
+    content = Column(LargeBinary, nullable=False)
+    thumbnail = Column(LargeBinary, nullable=True)
+
+def attachment_scope(db, scope):
+    if tenant_id() is None: fail('Seller authentication required',401)
+    if scope == 'workspace': return
+    parts = scope.split(':')
+    row = db.get(FactoryState,1)
+    designs = json.loads(row.payload) if row else []
+    d = next((x for x in designs if x['id'] == parts[0]),None)
+    if d and (len(parts)==1 or (len(parts)==3 and parts[2] in ('purchases','issue','cutting','jobs','qc','transfer') and any(b['id']==parts[1] for b in d['batches']))): return
+    fail('Attachment record not found',404)
+
+def attachment_meta(r):
+    return dict(id=r.id,scope=r.scope,filename=r.filename,mime=r.mime,size=r.size,created=r.created)
+
+@router.get('/attachments')
+def attachments(scope:str='workspace',db:Session=Depends(get_db)):
+    attachment_scope(db,scope)
+    rows = db.query(FactoryAttachment.id,FactoryAttachment.scope,FactoryAttachment.filename,FactoryAttachment.mime,FactoryAttachment.size,FactoryAttachment.created).filter_by(scope=scope).order_by(FactoryAttachment.created.desc()).all()
+    return {'items':[attachment_meta(r) for r in rows]}
+
+@router.post('/attachments')
+async def add_attachment(request:Request,scope:str='workspace',filename:str='Attachment',db:Session=Depends(get_db)):
+    attachment_scope(db,scope)
+    filename=filename.replace('\\','/').split('/')[-1].strip()
+    if not filename or len(filename)>250 or any(ord(c)<32 or ord(c)==127 for c in filename): fail('Invalid filename')
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>FILE_LIMIT: fail('Max 20 MB per attachment',413)
+        raw.extend(chunk)
+    if not raw: fail('Empty attachment')
+    mime=''; thumb=None
+    if raw.startswith(b'%PDF-') and filename.lower().endswith('.pdf'):
+        mime='application/pdf'
+    else:
+        try:
+            with Image.open(BytesIO(raw)) as im:
+                mime={'JPEG':'image/jpeg','PNG':'image/png','WEBP':'image/webp'}.get(im.format,'')
+                if not mime or im.width*im.height>40_000_000: fail('Unsupported image or image exceeds 40 megapixels')
+                im.verify()
+            with Image.open(BytesIO(raw)) as im:
+                im=ImageOps.exif_transpose(im); im.thumbnail((320,320)); out=BytesIO(); im.convert('RGB').save(out,'JPEG',quality=82);thumb=out.getvalue()
+        except (OSError,ValueError,Image.DecompressionBombError,UnidentifiedImageError): fail('Use a valid JPEG, PNG, WebP or PDF')
+        expected={'image/jpeg':('.jpg','.jpeg'),'image/png':('.png',),'image/webp':('.webp',)}
+        if not filename.lower().endswith(expected[mime]): fail('Filename extension does not match image type')
+    db.rollback()  # release read transaction before reserving SQLite write lock
+    db.execute(text('BEGIN IMMEDIATE'))
+    attachment_scope(db,scope)
+    used=db.query(func.coalesce(func.sum(FactoryAttachment.size),0)).scalar()
+    if used+len(raw)>ATTACHMENT_LIMIT: fail('Factory attachment pilot storage limit reached',413)
+    r=FactoryAttachment(id=uuid4().hex,scope=scope,filename=filename,mime=mime,size=len(raw),created=datetime.now(timezone.utc).isoformat(),content=bytes(raw),thumbnail=thumb)
+    db.add(r); result=attachment_meta(r);db.commit();return result
+
+@router.get('/attachments/{key}')
+def attachment_file(key:str,thumbnail:bool=False,download:bool=False,db:Session=Depends(get_db)):
+    if tenant_id() is None: fail('Seller authentication required',401)
+    r=db.get(FactoryAttachment,key)
+    if not r: fail('Attachment not found',404)
+    if thumbnail and not r.thumbnail: fail('No thumbnail',404)
+    mime='image/jpeg' if thumbnail else r.mime
+    disposition='attachment' if download or mime=='application/pdf' else 'inline'
+    return Response(r.thumbnail if thumbnail else r.content,media_type=mime,headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Disposition':disposition+"; filename*=UTF-8''"+quote(r.filename,safe='')})
+
+@router.delete('/attachments/{key}')
+def remove_attachment(key:str,db:Session=Depends(get_db)):
+    if tenant_id() is None: fail('Seller authentication required',401)
+    r=db.get(FactoryAttachment,key)
+    if not r: fail('Attachment not found',404)
+    db.delete(r);db.commit();return {'deleted':True}
