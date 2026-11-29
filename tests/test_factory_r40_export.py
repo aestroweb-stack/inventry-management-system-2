@@ -25,25 +25,36 @@ def fixture():
 def load(scope,*args,**kw):
     buf=io.BytesIO();ns['factory_export_workbook'](fixture(),scope,*args,**kw).save(buf);buf.seek(0);return load_workbook(buf)
 
+def data_rows(ws):
+    return list(ws.iter_rows(min_row=6,values_only=True))
+
 def test_workbook_all_records_and_scope():
-    w=load('dashboard');assert w['Samples'].max_row==16;assert w['Batches'].max_row==16;assert w['QC'].max_row==61;assert w['Transfers'].max_row==5
-    assert w['Samples']['B2'].value=='=1+1' and w['Samples']['B2'].data_type=='s'
-    assert w['Batches']['Q2'].value==2200 # total cost
-    assert w['QC']['I2'].value.startswith('Batch start');assert w['QC']['I6'].value=='Inspection date'
-    for scope,sheet in [('lookbook','Samples'),('purchases','Purchases'),('issue','Issues'),('cutting','Cutting'),('jobs','Job work'),('qc','QC'),('transfer','Transfers')]:
-        w=load(scope);assert w.sheetnames==['Report info',sheet];assert w[sheet].max_row>1
+    w=load('dashboard');assert len(w.sheetnames)==8;assert w['Samples'].max_row==20;assert w['Batches'].max_row==20;assert w['QC'].max_row==65;assert w['Transfers'].max_row==9
+    assert w['Samples']['B6'].value=='=1+1' and w['Samples']['B6'].data_type=='s'
+    assert w['Batches']['Q6'].value==2200 # total cost
+    assert w['QC']['I6'].value.startswith('Batch start');assert w['QC']['I10'].value=='Inspection date'
+    for scope,sheet in [('lookbook','Samples'),('purchases','Purchases'),('issue','Issues'),('cutting','Cutting'),('jobs','Job work'),('qc','QC'),('transfer','Transfers'),('history','Batches')]:
+        w=load(scope);assert w.sheetnames==[sheet];ws=w[sheet];assert ws.max_row>5;assert 'Status' in str([c.value for c in ws[5]]).title();assert ws.freeze_panes=='D6';assert ws.auto_filter.ref.startswith('A5:');assert not ws.sheet_view.showGridLines
+    assert w['Batches']['S20'].value=='Transferred'
+    assert load('purchases')['Purchases']['P6'].value=='Fabric available'
+    assert load('transfer')['Transfers']['O6'].value=='Transferred'
 
 def test_date_search_and_detail():
     for q in ['SKU-15','Catalog Product 15','Purchase Party 15','Vendor 15','Design 15']:
-        w=load('history',q=q);assert w['Batches'].max_row==2;assert w['Samples'].max_row==2;assert w['QC'].max_row==5
-    w=load('purchases','2026-11-30','2026-11-30');assert w['Purchases'].max_row==2
-    w=load('history','2026-11-30','2026-11-30');assert w['Batches'].max_row==2;assert w['Purchases'].max_row==2
-    w=load('detail',design_id='D-test15',batch_id='B-test15');assert w['Batches'].max_row==2;assert w['Transfers'].max_row==5
-    assert load('history',q='not-found')['Batches'].max_row==1
+        w=load('history',q=q);assert w['Batches'].max_row==6;assert w['Batches']['A6'].value=='DS-000015'
+    w=load('purchases','2026-11-30','2026-11-30');assert w['Purchases'].max_row==6
+    w=load('history','2026-11-30','2026-11-30');assert w['Batches'].max_row==6
+    w=load('detail',design_id='D-test15',batch_id='B-test15');assert w.sheetnames==['Design file'];ws=w.active
+    values=[c.value for row in ws for c in row if c.value is not None]
+    for label in ['Sample Lookbook','Repeat & History','Fabric Purchasing','Fabric Issue','Cutting & Planning','Stitching & Job Work','Finishing & QC','Inventory Transfer']:
+        assert any(str(v).startswith(label+' |') for v in values)
+    assert 'DS-000015' in values and 'DS-000014' not in values and 'Transferred' in values
+    assert load('history',q='not-found')['Batches']['A6'].value=='No matching records'
+    assert load('detail',design_id='D-test15').sheetnames==['Design file']
 
 def test_legacy_qc():
     q=ns['QC'].model_validate({'accepted':[2,3],'rejected':[0,0],'extra':0});assert q.date is None
     q=ns['QC'].model_validate({'accepted':[2,3],'rejected':[0,0],'extra':0,'date':'2026-11-30'});assert str(q.date)=='2026-11-30'
 
 if __name__=='__main__':
-    test_workbook_all_records_and_scope();test_date_search_and_detail();test_legacy_qc();print('PASS: XLSX full-data, 7 module sheets, search, date, detail and legacy QC; formula safety.')
+    test_workbook_all_records_and_scope();test_date_search_and_detail();test_legacy_qc();print('PASS: R41 eight separate module registers, full overview, single-sheet detail, status, styles, filters, legacy QC and formula safety.')

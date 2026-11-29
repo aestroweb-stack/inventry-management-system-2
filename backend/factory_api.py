@@ -339,7 +339,7 @@ def with_catalog(db, result):
 
 def factory_export_workbook(result, scope, from_date='', to_date='', q='', design_id='', batch_id=''):
     from openpyxl import Workbook
-    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
     from openpyxl.utils import get_column_letter
     from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
     wb=Workbook(); wb.remove(wb.active)
@@ -354,11 +354,13 @@ def factory_export_workbook(result, scope, from_date='', to_date='', q='', desig
       'QC': common+['QC date','Date basis','Size','Accepted','Rejected','Other cost (batch, once)'],
       'Transfers': common+['Transfer date','Destination SKU','Size','Transferred pcs','Cost / pc','Amount'],
     }
-    modules={'lookbook':['Samples'],'history':list(schemas),'dashboard':list(schemas),'detail':list(schemas),'purchases':['Purchases'],'issue':['Issues'],'cutting':['Cutting'],'jobs':['Job work'],'qc':['QC'],'transfer':['Transfers']}
+    modules={'lookbook':['Samples'],'history':['Batches'],'dashboard':list(schemas),'detail':list(schemas),'purchases':['Purchases'],'issue':['Issues'],'cutting':['Cutting'],'jobs':['Job work'],'qc':['QC'],'transfer':['Transfers']}
     rows={name:[] for name in modules[scope]}
-    def add(name, row, event_date):
+    for name in schemas:
+        if name not in ('Batches',): schemas[name] += ['Record status','Batch status']
+    def add(name, row, event_date, record_status='', batch_status=''):
         if name in rows and ((scope in ('history','detail') and name!='Samples') or in_date(event_date)):
-            rows[name].append(row)
+            rows[name].append(row if name=='Batches' else row+[record_status,batch_status])
     def in_date(value): return (not from_date or value>=from_date) and (not to_date or value<=to_date)
     def parties(d,b=None):
         return ', '.join(dict.fromkeys(x for x in [d['supplier'],result['catalog'].get(d['sku'],{}).get('party',''),*(p['supplier'] for z in ([b] if b else d['batches']) for p in z['purchases'])] if x))
@@ -372,33 +374,63 @@ def factory_export_workbook(result, scope, from_date='', to_date='', q='', desig
         if design_id and d['id']!=design_id: continue
         product=result['catalog'].get(d['sku'],{}).get('name','')
         selected_batches=[b for b in d['batches'] if (not batch_id or b['id']==batch_id) and matches(d,b) and (scope!='history' or in_date(b['date']))]
-        if (scope=='history' and selected_batches) or (scope!='history' and matches(d) and in_date(d['date'])):
-            if 'Samples' in rows: rows['Samples'].append([d['display_id'],d['name'],d['sku'],product,parties(d),d['date'],d['fabric'],d['finish'],d['shade'],d['ref'],d['meters'],d['width'],d['sample_lot'],'Yes' if d['photo'] else 'No'])
+        if (scope=='detail' and (selected_batches or not batch_id)) or (scope not in ('history','detail') and matches(d) and in_date(d['date'])):
+            if 'Samples' in rows: rows['Samples'].append([d['display_id'],d['name'],d['sku'],product,parties(d),d['date'],d['fabric'],d['finish'],d['shade'],d['ref'],d['meters'],d['width'],d['sample_lot'],'Yes' if d['photo'] else 'No','Sample saved', ', '.join(dict.fromkeys(status(b) for b in d['batches'] if not batch_id or b['id']==batch_id)) or 'No batch'])
         for b in selected_batches:
             pre=[d['display_id'],b['display_id'],d['name'],d['sku'],product,parties(d,b),b['date']]
             c,j,k,t=b['cut'],b['jobs'],b['qc'],b['transfer'];sizes=b['sizes'];pm=sum(x['meters'] for x in b['purchases']);im=sum(x['meters'] for x in b['issues']);purchase_cost=sum(x['meters']*x['rate'] for x in b['purchases']);fabric=purchase_cost/pm*c['meters'] if pm and c else 0;lab=sum(x['qty']*x['rate'] for x in j);other=k['extra'] if k else 0;total=fabric+lab+other;passed=qty(k,'accepted')
             add('Batches',pre+[pm,im,qty(c,'actual'),passed,qty(k,'rejected'),qty(t,'qty'),round(fabric,2),round(lab,2),round(other,2),round(total,2),round(total/passed,2) if passed else None,status(b)],b['date'])
-            for x in b['purchases']: add('Purchases',pre+[x['date'],x['supplier'],x['lot'],x['finish'],x['meters'],x['rate'],round(x['meters']*x['rate'],2),round(x['meters']-sum(y['meters'] for y in b['issues'] if y['lot']==x['lot']),2)],x['date'])
-            for x in b['issues']: add('Issues',pre+[x['date'],x['master'],x['lot'],x['meters']],x['date'])
+            for x in b['purchases']: add('Purchases',pre+[x['date'],x['supplier'],x['lot'],x['finish'],x['meters'],x['rate'],round(x['meters']*x['rate'],2),round(x['meters']-sum(y['meters'] for y in b['issues'] if y['lot']==x['lot']),2)],x['date'],'Fully issued' if x['meters']-sum(y['meters'] for y in b['issues'] if y['lot']==x['lot'])<=1e-6 else 'Fabric available',status(b))
+            for x in b['issues']: add('Issues',pre+[x['date'],x['master'],x['lot'],x['meters']],x['date'],'Issued',status(b))
             for i,size in enumerate(sizes):
-                if c: add('Cutting',pre+[c['date'],c['master'],c['meters'],c['consumption'],c['waste'],size,c['ratio'][i],c['actual'][i]],c['date'])
+                if c: add('Cutting',pre+[c['date'],c['master'],c['meters'],c['consumption'],c['waste'],size,c['ratio'][i],c['actual'][i]],c['date'],'Cut recorded',status(b))
                 if k:
-                    day=k.get('date') or b['date'];add('QC',pre+[day,'Inspection date' if k.get('date') else 'Batch start (legacy; actual QC date not recorded)',size,k['accepted'][i],k['rejected'][i],k['extra'] if i==0 else None],day)
-                if t: add('Transfers',pre+[t['date'],t['sku'],size,t['qty'][i],t['cost'],round(t['qty'][i]*t['cost'],2)],t['date'])
-            for x in j: add('Job work',pre+[x['date'],x['worker'],x['operation'],x['qty'],x['rate'],round(x['qty']*x['rate'],2)],x['date'])
-    note=wb.create_sheet('Report info');note.append(['MYRAA Factory Studio','Export settings']);note.append(['Module',scope]);note.append(['From',from_date or 'All dates']);note.append(['To',to_date or 'All dates']);note.append(['Search',q or 'All records']);note.append(['Date basis','History: batch start; other modules: recorded event date; QC legacy: batch start.']);note.append(['Attachments','Original photos and invoice binaries remain in Factory Studio.']);note.append(['Cutting meters','Batch-level meterage is repeated on size rows; do not sum across sizes.']);note.append(['Currency','INR']);note.column_dimensions['A'].width=25;note.column_dimensions['B'].width=95
-    for name,records in rows.items():
-        ws=wb.create_sheet(name);ws.append(schemas[name]);
-        for record in records: ws.append(record)
-        ws.freeze_panes='A2';ws.auto_filter.ref=ws.dimensions
-        for i,head in enumerate(schemas[name],1): ws.column_dimensions[get_column_letter(i)].width=min(42,max(15,len(head)+3))
-    for ws in wb:
-        for cell in ws[1]: cell.fill=PatternFill('solid',fgColor='08785E');cell.font=Font(bold=True,color='FFFFFF');cell.alignment=Alignment(wrap_text=True)
-        for row in ws.iter_rows(min_row=2):
-            for cell in row:
-                if isinstance(cell.value,str):
-                    cell.value=ILLEGAL_CHARACTERS_RE.sub('',cell.value);cell.data_type='s' # never execute user-supplied Excel formulas
-                elif isinstance(cell.value,float):cell.number_format='#,##0.00'
+                    day=k.get('date') or b['date'];add('QC',pre+[day,'Inspection date' if k.get('date') else 'Batch start (legacy; actual QC date not recorded)',size,k['accepted'][i],k['rejected'][i],k['extra'] if i==0 else None],day,'QC complete' if qty(k,'accepted')+qty(k,'rejected')==qty(c,'actual') else 'Partial QC',status(b))
+                if t: add('Transfers',pre+[t['date'],t['sku'],size,t['qty'][i],t['cost'],round(t['qty'][i]*t['cost'],2)],t['date'],'Transferred',status(b))
+            for x in j: add('Job work',pre+[x['date'],x['worker'],x['operation'],x['qty'],x['rate'],round(x['qty']*x['rate'],2)],x['date'],'Operation recorded',status(b))
+    # Reports contain only the selected module. Design View is a single, sectioned sheet.
+    labels={'Samples':'Sample Lookbook','Batches':'Repeat & History','Purchases':'Fabric Purchasing','Issues':'Fabric Issue','Cutting':'Cutting & Planning','Job work':'Stitching & Job Work','QC':'Finishing & QC','Transfers':'Inventory Transfer'}
+    colors={'Transferred':'D1FAE5','QC complete':'D1FAE5','Partial QC':'FEF3C7','Planning':'EDE9FE','Purchased':'E0F2FE','Issued':'DBEAFE','Cutting':'E0F2FE','Stitching':'FEF3C7','Fully issued':'D1FAE5','Fabric available':'E0F2FE'}
+    def safe(v): return ILLEGAL_CHARACTERS_RE.sub('',v) if isinstance(v,str) else v
+    def put(ws,r,c,v):
+        cell=ws.cell(r,c,safe(v))
+        if isinstance(v,str): cell.data_type='s'
+        return cell
+    def banner(ws,r,text,last,color='075B49',size=13):
+        ws.merge_cells(start_row=r,start_column=1,end_row=r,end_column=last)
+        cell=put(ws,r,1,text);cell.fill=PatternFill('solid',fgColor=color);cell.font=Font(name='Calibri',bold=True,color='FFFFFF',size=size);cell.alignment=Alignment(vertical='center',wrap_text=True);ws.row_dimensions[r].height=30
+    def setup(ws,title,last):
+        ws.sheet_view.showGridLines=False;ws.sheet_properties.pageSetUpPr.fitToPage=True
+        ws.page_setup.orientation='landscape';ws.page_setup.fitToWidth=1;ws.page_setup.fitToHeight=0
+        banner(ws,1,'MYRAA | '+title,last,size=18)
+        for r,text in [(2,f'Period: {from_date or "All dates"}  to  {to_date or "All dates"} | Search: {q or "All records"}'),(3,'INR | Dates are recorded event dates; legacy QC uses batch start. Attachments remain in the app.'),(4,'Cutting meterage is repeated per size; do not sum it across sizes.')]:
+            ws.merge_cells(start_row=r,start_column=1,end_row=r,end_column=last);cell=put(ws,r,1,text);cell.font=Font(name='Calibri',color='365B56',italic=r>2,size=10);cell.alignment=Alignment(wrap_text=True,vertical='center');ws.row_dimensions[r].height=24
+        ws.freeze_panes='D6'
+    def section(ws,name,r):
+        cols=schemas[name];records=rows[name];last=len(cols)
+        for i,head in enumerate(cols,1):
+            cell=put(ws,r,i,head);cell.fill=PatternFill('solid',fgColor='08785E');cell.font=Font(name='Calibri',bold=True,color='FFFFFF');cell.alignment=Alignment(wrap_text=True,vertical='center')
+            letter=get_column_letter(i);width= min(40,max(14,len(head)+3, 29 if 'name' in head.lower() or 'party' in head.lower() else 0))
+            ws.column_dimensions[letter].width=max(width,ws.column_dimensions[letter].width or 0)
+        ws.row_dimensions[r].height=32
+        for j,record in enumerate(records,r+1):
+            ws.row_dimensions[j].height=34
+            for i,v in enumerate(record,1):
+                cell=put(ws,j,i,v);head=cols[i-1];cell.font=Font(name='Calibri',size=11,color='163C35',bold='status' in head.lower());cell.fill=PatternFill('solid',fgColor=colors.get(v,'E5F3EF') if 'status' in head.lower() else ('F1F7F5' if (j-r)%2 else 'FFFFFF'));cell.alignment=Alignment(wrap_text=True,vertical='center',horizontal='right' if isinstance(v,(int,float)) else 'left');cell.border=Border(bottom=Side(style='hair',color='D9E8E2'))
+                if isinstance(v,(int,float)) and any(k in head.lower() for k in ('cost','rate','amount')):cell.number_format='"₹" #,##0.00'
+                elif isinstance(v,float):cell.number_format='#,##0.00'
+        if not records:
+            ws.merge_cells(start_row=r+1,start_column=1,end_row=r+1,end_column=last);put(ws,r+1,1,'No matching records').font=Font(italic=True,color='627B74')
+        return r+max(1,len(records))
+    if scope=='detail':
+        ws=wb.create_sheet('Design file');last=max(map(len,schemas.values()));setup(ws,'Complete design file',last);r=6
+        for name in rows:
+            banner(ws,r,f'{labels[name]} | {len(rows[name])} records',last);r=section(ws,name,r+1)+3
+        ws.freeze_panes='D6' # first section title stays below the frozen report header
+    else:
+        for name in rows:
+            ws=wb.create_sheet(name);setup(ws,labels[name],len(schemas[name]));end=section(ws,name,5);ws.auto_filter.ref=f'A5:{get_column_letter(len(schemas[name]))}{end}'
+    # Status colors are static snapshots; no formulas or macros from seller-provided values.
     return wb
 
 @router.get('/export')

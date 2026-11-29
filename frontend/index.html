@@ -33,10 +33,13 @@
 <script defer src="/app/pwa-install.js?v=nov27-r26-retry1"></script>
 <link rel="stylesheet" href="/app/myraa-motion.css?v=nov27-r28">
 <link rel="stylesheet" href="/app/factory-shell-r35.css?v=nov29-r36">
-<style id="r40-dashboard-mobile">@media(max-width:600px){#view-dashboard .r40-live-stock{overflow:visible;min-width:0}#view-dashboard .r40-live-stock table{display:block;width:100%;min-width:0!important}#view-dashboard .r40-live-stock thead{display:none}#view-dashboard #inventory-body{display:grid;gap:7px}#view-dashboard #inventory-body tr{display:grid;grid-template-columns:36px minmax(0,1fr) minmax(0,auto);grid-template-areas:"img name state" "img sku sku" "img size count";gap:3px 8px;align-items:center;padding:8px;border:1px solid var(--border,#dce7e0);border-radius:10px}#view-dashboard #inventory-body td{display:block!important;padding:0;border:0;min-width:0;overflow-wrap:anywhere;white-space:normal;font-size:11px}#view-dashboard #inventory-body td:nth-child(1){grid-area:img}#view-dashboard #inventory-body td:nth-child(2){grid-area:sku}#view-dashboard #inventory-body td:nth-child(3){grid-area:name;font-weight:650}#view-dashboard #inventory-body td:nth-child(4){grid-area:size}#view-dashboard #inventory-body td:nth-child(5){grid-area:count;text-align:right}#view-dashboard #inventory-body td:nth-child(5):before{content:"Stock: ";font-weight:400}#view-dashboard #inventory-body td:nth-child(6){display:none!important}#view-dashboard #inventory-body td:nth-child(7){grid-area:state;justify-self:end}#view-dashboard #inventory-body td.empty{grid-column:1/-1;grid-row:1/-1}#view-dashboard #inventory-body .thumb,#view-dashboard #inventory-body .thumb-placeholder{width:34px;height:34px;object-fit:cover}#view-dashboard #inventory-body .status-pill{font-size:9px;white-space:normal}#view-dashboard .pager{flex-wrap:wrap;gap:6px}}</style></head>
+<style id="r40-dashboard-mobile">@media(max-width:600px){#view-dashboard .r40-live-stock{overflow:visible;min-width:0}#view-dashboard .r40-live-stock table{display:block;width:100%;min-width:0!important}#view-dashboard .r40-live-stock thead{display:none}#view-dashboard #inventory-body{display:grid;gap:7px}#view-dashboard #inventory-body tr{display:grid;grid-template-columns:36px minmax(0,1fr) minmax(0,auto);grid-template-areas:"img name state" "img sku sku" "img size count";gap:3px 8px;align-items:center;padding:8px;border:1px solid var(--border,#dce7e0);border-radius:10px}#view-dashboard #inventory-body td{display:block!important;padding:0;border:0;min-width:0;overflow-wrap:anywhere;white-space:normal;font-size:11px}#view-dashboard #inventory-body td:nth-child(1){grid-area:img}#view-dashboard #inventory-body td:nth-child(2){grid-area:sku}#view-dashboard #inventory-body td:nth-child(3){grid-area:name;font-weight:650}#view-dashboard #inventory-body td:nth-child(4){grid-area:size}#view-dashboard #inventory-body td:nth-child(5){grid-area:count;text-align:right}#view-dashboard #inventory-body td:nth-child(5):before{content:"Stock: ";font-weight:400}#view-dashboard #inventory-body td:nth-child(6){display:none!important}#view-dashboard #inventory-body td:nth-child(7){grid-area:state;justify-self:end}#view-dashboard #inventory-body td.empty{grid-column:1/-1;grid-row:1/-1}#view-dashboard #inventory-body .thumb,#view-dashboard #inventory-body .thumb-placeholder{width:34px;height:34px;object-fit:cover}#view-dashboard #inventory-body .status-pill{font-size:9px;white-space:normal}#view-dashboard .pager{flex-wrap:wrap;gap:6px}}</style><link rel="stylesheet" href="r41-workspace.css?v=nov30-r41">
+<script>document.documentElement.classList.add("r41-booting");</script>
+<style>html.r41-booting #shell{visibility:hidden}#r41-startup{display:none}html.r41-booting #r41-startup{display:grid;position:fixed;inset:0;z-index:2147483000;place-items:center;background:#edf5f1;color:#143d34}html[data-theme=dark].r41-booting #r41-startup{background:#0b211e;color:#e2f5ec}</style></head>
 <body>
+<div id="r41-startup" role="status" aria-live="polite"><div class="r41-startup-card"><span class="r41-spinner" aria-hidden="true"></span><strong>MYRAA</strong><span id="r41-startup-text">Preparing your secure workspace…</span><button id="r41-startup-retry" type="button" hidden>Retry</button></div></div>
 
-<div id="shell" class="shell">
+<div id="shell" class="shell" inert>
   <!-- Mobile top bar -->
   <header class="topbar">
     <button id="menu-toggle" class="icon-btn" aria-label="Menu" aria-expanded="false" aria-controls="sidebar"><i class="fa-solid fa-bars"></i></button>
@@ -433,16 +436,17 @@
     <section id="view-reorder" class="view">
       <header class="view-head">
         <div><h1>Picklist / Reorder Shortage</h1><p class="sub">Pending orders reserve current stock. Dispatched quantities are shown separately because stock was already deducted.</p></div>
-        <div class="reorder-actions"><input id="reorder-part" class="input reorder-part" placeholder="Search SKU, design, color or size…" aria-label="Search picklist"><a id="export-reorder" href="/api/reorder-list/export" download class="btn-primary">Export Picklist</a></div>
+        <div class="reorder-actions"><input type="search" autocomplete="off" id="reorder-part" class="input reorder-part" placeholder="Search SKU, design, color or size…" aria-label="Search picklist"><a id="export-reorder" href="/api/reorder-list/export" download class="btn-primary">Export Picklist</a></div>
       </header>
-      <p id="reorder-note" class="hint">Pending and shipped sizes are shown. Restock = max(Pending orders − physical stock, 0); old negative stock deficits remain included until counted.</p>
-      <div class="table-wrap">
+      <p id="reorder-note" class="hint" hidden></p>
+      <div id="reorder-empty" role="status" class="r41-reorder-empty">Loading picklist…</div>
+      <div id="reorder-table" class="table-wrap" hidden>
         <table class="grid">
           <thead><tr><th>SKU</th><th>Size</th><th class="num">Current stock</th><th class="num">Pending orders</th><th class="num">Dispatched</th><th class="num">To restock</th></tr></thead>
           <tbody id="reorder-body"></tbody>
         </table>
       </div>
-      <div class="pager"><button id="reorder-prev" class="btn-secondary pager-btn" type="button">← Previous</button><span id="reorder-page-info"></span><button id="reorder-next" class="btn-secondary pager-btn" type="button">Next →</button></div>
+      <div id="reorder-pager" class="pager" hidden><button id="reorder-prev" class="btn-secondary pager-btn" type="button">← Previous</button><span id="reorder-page-info"></span><button id="reorder-next" class="btn-secondary pager-btn" type="button">Next →</button></div>
     </section>
 
     <!-- ================= ALERTS ================= -->
@@ -586,9 +590,10 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 <script src="myraa-feedback.js?v=nov25-r13"></script>
 <script src="myraa-auth-gate.js?v=nov24-r4"></script>
-<script src="/app/factory-shell-r35.js?v=nov30-r40"></script>
+<script src="/app/factory-shell-r35.js?v=nov30-r41"></script>
 <script src="/app/numeric-entry-r37.js?v=nov30-r40"></script>
-<script src="app.js?v=nov30-r40"></script>
+<script src="r41-workspace.js?v=nov30-r41"></script>
+<script src="app.js?v=nov30-r41"></script>
 <script src="myraa-signature-v3.js?v=nov24-r4"></script>
 <script src="packing-picklist.js?v=nov25-r15"></script>
 <script src="business-workspace.js?v=nov25-r17"></script>

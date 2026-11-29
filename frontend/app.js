@@ -2081,7 +2081,7 @@ $("reorder-part").addEventListener("input", debounce((e) => {
   loadReorderList();
 }, 250));
 
-const reorderPage = { offset: 0, limit: 50, requestId: 0 };
+const reorderPage = { offset: 0, limit: 6, requestId: 0 };
 async function loadReorderList() {
   const body = $("reorder-body");
   const requestId = ++reorderPage.requestId;
@@ -2092,16 +2092,21 @@ async function loadReorderList() {
     if (reorderPart) params.set("part", reorderPart);
     const page = await getJSON(`${API}/reorder-list?${params}`);
     if (requestId !== reorderPage.requestId) return;
+    if (page.total && page.offset >= page.total) { reorderPage.offset = Math.floor((page.total-1)/reorderPage.limit)*reorderPage.limit; return loadReorderList(); }
+    $("reorder-table").hidden = !page.items.length;
+    $("reorder-empty").hidden = !!page.items.length;
+    $("reorder-pager").hidden = page.total <= reorderPage.limit;
+    $("reorder-note").hidden = !page.items.length;
     const exportUrl = `${API}/reorder-list/export${reorderPart ? `?part=${encodeURIComponent(reorderPart)}` : ""}`;
     $("export-reorder").href = exportUrl;
     $("reorder-page-info").textContent = page.total ? `${page.offset + 1}–${Math.min(page.offset + page.items.length, page.total)} of ${page.total} sizes` : "";
     $("reorder-prev").disabled = page.offset === 0;
     $("reorder-next").disabled = page.offset + page.limit >= page.total;
-    if (!page.items.length) { body.innerHTML = `<tr><td colspan="6" class="empty">No pending orders to restock right now.</td></tr>`; $("reorder-note").textContent = reorderPart ? `No pending orders for SKU part "${esc(reorderPart)}".` : ""; return; }
+    if (!page.items.length) { body.replaceChildren(); $("reorder-empty").textContent = reorderPart ? `No pending orders match "${reorderPart}".` : "No pending orders to restock right now."; return; }
     $("reorder-note").textContent = `Restock = pending order quantity minus usable stock. Any existing negative balance is included in the required quantity.`;
     body.innerHTML = page.items.map((i) => `
       <tr class="${i.is_new ? "picklist-new-row" : ""}"><td class="sku-tag">${esc(i.sku)} ${i.is_new ? '<span class="picklist-new-badge">NEW</span>' : ""}</td><td><span class="size-chip">${esc(i.size)}</span></td><td class="num">${i.current_stock < 0 ? `<span class="negative-stock" title="Legacy stock deficit">${Math.abs(i.current_stock)} short</span>` : i.current_stock}</td><td class="num">${i.ordered_qty}</td><td class="num">${i.dispatched_qty || 0}</td><td class="num" style="font-weight:800;">${i.required_qty}</td></tr>`).join("");
-  } catch (e) { if (requestId === reorderPage.requestId) body.innerHTML = `<tr><td colspan="6" class="empty">Could not load the picklist.</td></tr>`; }
+  } catch (e) { if (requestId === reorderPage.requestId) { body.replaceChildren(); $("reorder-table").hidden = $("reorder-note").hidden = $("reorder-pager").hidden = true; $("reorder-empty").hidden = false; $("reorder-empty").textContent = "Could not load the picklist. Try again or refresh."; } }
 }
 
 // ================================================================ //

@@ -6,7 +6,7 @@ p=Path(__file__).resolve().parents[1]/'frontend'
 out=Path(os.environ.get('MYRAA_SCREENSHOT_DIR') or tempfile.mkdtemp(prefix='myraa-r40-'));out.mkdir(exist_ok=True,parents=True)
 s=(p/'factory-studio.html').read_text().replace('<link rel="stylesheet" href="factory-studio-r34.css?v=nov30-r40">','<style>'+(p/'factory-studio-r34.css').read_text()+'</style>')
 for f in ['numeric-entry-r37.js','factory-r40.js','factory-studio-r34.js']:
- s=s.replace(f'<script src="{f}?v=nov30-r40"></script>','<script>'+(p/f).read_text()+'</script>')
+ s=s.replace(f'<script src="{f}?v={"nov30-r41" if f=="factory-r40.js" else "nov30-r40"}"></script>','<script>'+(p/f).read_text()+'</script>')
 state={'revision':1,'designs':[],'catalog':{}}
 for i in range(1,16):
  day='2026-11-29' if i!=15 else '2026-11-30';lot=f'DEMO-{i}';sku=f'SKU-{i:02}'
